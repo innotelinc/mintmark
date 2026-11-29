@@ -85,7 +85,9 @@ jobs:
 
       # The billing path spends money when it is wrong: a purchase Apple would
       # reject must never become an entitlement, and a lapsed one must fall back
-      # to the free allowance. Apple and D1 are both stubbed here.
+      # to the free allowance. Apple and D1 are both stubbed here. npm test also
+      # runs tests/store-state.test.mjs, because the listing's What's New copy is
+      # what the release job writes onto App Store Connect.
       - name: Install
         run: npm ci --no-audit --no-fund
 

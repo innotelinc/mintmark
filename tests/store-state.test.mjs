@@ -1,0 +1,127 @@
+// What's New drift: mobile/scripts/store-state.mjs compares the copy under the
+// listing's "## What's New" heading with store.json's whatsNew, because that copy
+// is what a release writes onto App Store Connect and what a reader copies into
+// it. The script resolves the repository from its own location rather than the
+// working directory, so each case builds a throwaway checkout — the script, a
+// .git marker, a store record completed the way 1.2's will read once a build is
+// attached, and the real listing — and runs the script there. Nothing in the
+// checkout under test is touched.
+
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const SCRIPT = join(ROOT, 'mobile/scripts/store-state.mjs');
+const LISTING = 'mobile/STORE-LISTING.md';
+
+/** Checkouts made by a case, removed after it. */
+const checkouts = [];
+
+function run(root, ...args) {
+  return spawnSync(process.execPath, [join(root, 'mobile/scripts/store-state.mjs'), ...args], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+}
+
+const readListing = (root) => readFileSync(join(root, LISTING), 'utf8');
+const writeListing = (root, body) => writeFileSync(join(root, LISTING), body);
+
+/** The repository's record, completed as it will be once the 1.2 version record
+ *  and a build exist: store.json deliberately leaves these out until then. */
+function fixtureStore() {
+  const store = JSON.parse(readFileSync(join(ROOT, 'store.json'), 'utf8'));
+  store.versionId = '00000000-0000-0000-0000-000000000001';
+  store.build = '15';
+  store.state = 'PREPARE_FOR_SUBMISSION';
+  delete store.releasedAt;
+  return store;
+}
+
+/** A throwaway checkout whose listing table already matches its store.json, so a
+ *  failure in a case can only be the copy under test. */
+function checkout() {
+  const root = mkdtempSync(join(tmpdir(), 'store-state-'));
+  checkouts.push(root);
+  mkdirSync(join(root, '.git'));
+  mkdirSync(join(root, 'mobile/scripts'), { recursive: true });
+  copyFileSync(SCRIPT, join(root, 'mobile/scripts/store-state.mjs'));
+  const store = fixtureStore();
+  writeFileSync(join(root, 'store.json'), `${JSON.stringify(store, null, 2)}\n`);
+  writeFileSync(join(root, LISTING), readFileSync(join(ROOT, LISTING), 'utf8'));
+
+  const written = run(root, '--write');
+  expect(written.status, written.stderr).toBe(0);
+  return { root, store };
+}
+
+/** store.json's copy with one letter changed. The length is untouched, so a
+ *  failure can only come from the drift check reading the wording. */
+function reword(copy) {
+  const word = copy.match(/[A-Za-z]{3,}/);
+  expect(word, 'store.json whatsNew has no word to reword').not.toBeNull();
+  const [first] = word;
+  return copy.replace(first, `${first[0] === 'Z' ? 'Y' : 'Z'}${first.slice(1)}`);
+}
+
+/** The fenced block that holds the listing's What's New copy. */
+function copyBounds(body) {
+  const heading = body.search(/^##\s+What's New\b/m);
+  expect(heading, "the listing has no \"## What's New\" heading").toBeGreaterThan(-1);
+  const open = body.indexOf('```', heading);
+  const firstLine = body.indexOf('\n', open + 3);
+  const close = body.indexOf('```', open + 3);
+  expect(close, 'the listing has no fenced What\'s New block').toBeGreaterThan(firstLine);
+  return { open, close };
+}
+
+afterEach(() => {
+  while (checkouts.length) rmSync(checkouts.pop(), { recursive: true, force: true });
+});
+
+describe("the listing's What's New copy", () => {
+  it('passes when it is the copy store.json holds', () => {
+    const { root } = checkout();
+    const result = run(root);
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+  });
+
+  it('fails when it is reworded, even at the same length', () => {
+    const { root, store } = checkout();
+    const copy = store.whatsNew.trim();
+    const body = readListing(root);
+    const { open, close } = copyBounds(body);
+    const block = body.slice(open, close);
+    expect(block, "the block does not hold store.json's copy").toContain(copy);
+    writeListing(root, body.slice(0, open) + block.replace(copy, reword(copy)) + body.slice(close));
+
+    const result = run(root);
+
+    // One failure only: the generated table still agrees, so what is left is the
+    // wording. The count is unchanged, which is why the copy is compared as text.
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain("What's New copy differs from store.json whatsNew");
+    const length = store.whatsNew.trim().length;
+    expect(result.stderr).toContain(`${length} vs ${length} characters`);
+  });
+
+  it('fails when the fenced block holding it is gone', () => {
+    const { root } = checkout();
+    const body = readListing(root);
+    const { open, close } = copyBounds(body);
+    writeListing(root, body.slice(0, open) + body.slice(close + 3));
+
+    const result = run(root);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain("has no fenced What's New block");
+  });
+});

@@ -250,12 +250,16 @@ function listingWhatsNew(body) {
   const heading = body.match(/^##\s+What's New\b.*$/m);
   if (!heading) return null;
   const rest = body.slice(heading.index + heading[0].length);
-  const open = rest.indexOf('```');
+  // Stay inside the What's New section: the document has other fenced blocks
+  // (the privacy policy, the review notes), and one of those is not this copy.
+  const next = rest.search(/^##\s+/m);
+  const section = next < 0 ? rest : rest.slice(0, next);
+  const open = section.indexOf('```');
   if (open < 0) return null;
-  const afterFence = rest.indexOf('\n', open + 3);
-  const close = rest.indexOf('```', open + 3);
+  const afterFence = section.indexOf('\n', open + 3);
+  const close = section.indexOf('```', open + 3);
   if (afterFence < 0 || close < 0 || afterFence > close) return null;
-  return rest.slice(afterFence + 1, close);
+  return section.slice(afterFence + 1, close);
 }
 
 /** Compare wording, not line endings or trailing blank lines. */
