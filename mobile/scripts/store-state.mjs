@@ -5,8 +5,9 @@
  *
  * `store.json` at the repository root is the single source: the App Store
  * workflow reads its app id, version id and build instead of carrying copies;
- * the listing document carries a block generated from it; and the scheduled job
- * reads the same file and asks Apple whether it is still true.
+ * the listing document carries a block generated from it; the What's New copy in
+ * that listing is compared with store.json's; and the scheduled job reads the same
+ * file and asks Apple whether it is still true.
  *
  *   node scripts/store-state.mjs                 # check the record and the listing block
  *   node scripts/store-state.mjs --write         # rewrite the listing block from store.json
@@ -202,6 +203,22 @@ function checkListing() {
 
   if (store.listingBlock === false) return problems;
 
+  if (typeof store.whatsNew === 'string') {
+    const copy = listingWhatsNew(body);
+    if (copy === null) {
+      problems.push(
+        `${store.listingDoc} has no fenced What's New block under a "## What's New" heading; ` +
+          'the copy store.json holds is not in the listing'
+      );
+    } else if (!sameCopy(copy, store.whatsNew)) {
+      problems.push(
+        `${store.listingDoc} What's New copy differs from store.json whatsNew ` +
+          `(${copy.trim().length} vs ${store.whatsNew.trim().length} characters); copy ` +
+          "store.json's wording into the block under \"## What's New\""
+      );
+    }
+  }
+
   const start = body.indexOf(BEGIN_PREFIX);
   const end = body.indexOf(END_MARK);
   if (start < 0 || end < start) {
@@ -223,6 +240,27 @@ function checkListing() {
 
 function scriptPath() {
   return fileURLToPath(import.meta.url).slice(ROOT.length + 1);
+}
+
+/** The copy inside the fenced block under the "What's New" heading, or null when
+ *  the document carries none. That block is what a reader copies into App Store
+ *  Connect and what `asc-version.mjs` writes from store.json, so the two have to
+ *  hold the same words, not merely the same length. */
+function listingWhatsNew(body) {
+  const heading = body.match(/^##\s+What's New\b.*$/m);
+  if (!heading) return null;
+  const rest = body.slice(heading.index + heading[0].length);
+  const open = rest.indexOf('```');
+  if (open < 0) return null;
+  const afterFence = rest.indexOf('\n', open + 3);
+  const close = rest.indexOf('```', open + 3);
+  if (afterFence < 0 || close < 0 || afterFence > close) return null;
+  return rest.slice(afterFence + 1, close);
+}
+
+/** Compare wording, not line endings or trailing blank lines. */
+function sameCopy(a, b) {
+  return a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
 }
 
 function writeListingBlock() {
