@@ -6,12 +6,14 @@ export const BRAND = 'Mintmark'
 export const TAGLINE = 'Photograph a coin. Learn what collectors would pay.'
 
 /**
- * The shipped release this website accompanies. Build 8 is what went on sale on
- * the App Store on 2026-11-16; bump both fields together when a new build ships,
- * and keep mobile/app.json in step.
+ * The release this build is for: 1.2, which puts Mintmark Pro on sale beside the
+ * free app. 1.0 shipped as build 8 and 1.1 as build 14; bump both fields together
+ * when a build ships, and keep mobile/app.json in step. The build number is the
+ * one the iOS job stamps from its GitHub run number, so 15 is the next one after
+ * 1.1 and is confirmed — or corrected — by that run's CFBundleVersion.
  */
-export const APP_VERSION = '1.0.0'
-export const APP_BUILD = '8'
+export const APP_VERSION = '1.2.0'
+export const APP_BUILD = '15'
 /** The live store listing, so the app and the site point at one place. */
 export const APP_STORE_URL = 'https://apps.apple.com/us/app/mintmark-appraisal/id6834939837'
 

@@ -31,7 +31,7 @@ on:
       marketing_version:
         description: CFBundleShortVersionString for this build — App Store Connect will not take a second build under a version already in review
         type: string
-        default: '1.0'
+        default: '1.2'
       upload:
         description: Upload the build to TestFlight
         type: boolean
@@ -60,7 +60,7 @@ jobs:
       API_URL: ${{ vars.MINTMARK_API_URL }}
       EXPO_PUBLIC_API_URL: ${{ vars.MINTMARK_API_URL }}
       BUNDLE_ID: us.inotel.mintmark
-      IOS_MARKETING_VERSION: ${{ inputs.marketing_version || '1.0' }}
+      IOS_MARKETING_VERSION: ${{ inputs.marketing_version || '1.2' }}
       EXPO_NO_TELEMETRY: '1'
       CI: '1'
 

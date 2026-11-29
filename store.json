@@ -3,13 +3,9 @@
   "appId": "6834939837",
   "bundleId": "us.inotel.mintmark",
   "platform": "IOS",
-  "version": "1.1",
-  "versionId": "d405a608-72fb-4808-ac33-84b9a6b41fd8",
-  "build": "14",
-  "state": "READY_FOR_SALE",
-  "releasedAt": "2026-11-22T17:08:26Z",
-  "whatsNew": "1.1 brings Mintmark to iPad. The app now installs on iPad as well as iPhone, and the wider screen is used properly: capture, the collection and an appraisal each fill the room instead of stretching a phone layout. Everything else is the app you already had — one photograph in, the identification, a Sheldon grade and a collector-market range out, with the reasoning and the checks that would confirm it. Free, no account, no in-app purchases.",
+  "version": "1.2",
+  "whatsNew": "Mintmark 1.2 adds Mintmark Pro, an optional subscription for people who appraise a lot. The app stays free: 25 appraisals a day, one photograph in, and the identification, Sheldon grade and collector-market range out. Pro raises that to 100 appraisals a day for $3.99 a month or $24.99 a year, auto-renewing and cancellable any time in Settings; every other part of the app is the same on both tiers, and neither needs an account.",
   "listingDoc": "mobile/STORE-LISTING.md",
   "listingBlock": true,
-  "notes": "1.1 replaced 1.0 (build 8) on 22 November 2026. The next release needs a new version record, so version, versionId and build change together here first."
+  "notes": "1.2 is the release that puts Mintmark Pro on sale; 1.1 (build 14) went on sale on 22 November 2026 and stays untouched. The version string is 1.2 because that is what the TestFlight job stamps as CFBundleShortVersionString, and a build only attaches to a version record that matches it. versionId, build, state and releasedAt are deliberately absent: they belong to the App Store Connect record and to the TestFlight run, which do not exist yet. Create the 1.2 version record, upload a build, then add its id, the CFBundleVersion that run stamped, the record's state and its releasedAt. Until then mobile/scripts/store-state.mjs fails on the missing build and state and cannot regenerate the listing block."
 }

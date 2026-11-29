@@ -3,7 +3,7 @@
     "name": "Mintmark",
     "slug": "mintmark",
     "scheme": "mintmark",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,7 +12,7 @@
       "supportsTablet": true,
       "requireFullScreen": true,
       "bundleIdentifier": "us.inotel.mintmark",
-      "buildNumber": "8",
+      "buildNumber": "15",
       "infoPlist": {
         "NSCameraUsageDescription": "Mintmark uses the camera to photograph the front of a coin so it can be identified and appraised.",
         "NSPhotoLibraryUsageDescription": "Mintmark reads the coin photo you choose so it can be appraised.",

@@ -83,10 +83,11 @@ curl -fsS https://mint.innotel.tech/api/billing     # {"plan":{"tier":"free",...
    `marketing_version` input `1.2`.
 2. `src/shared/config.ts` → `APP_VERSION` / `APP_BUILD` in step with it (they are
    only labels on the site, but they are meant to match).
-3. `store.json` → the new version record's `version`, `versionId`, `build` and
-   `whatsNew`, once App Store Connect has created the version. There is no 1.2
-   record yet, so those ids cannot be invented here; the store-state check will
-   fail until they are real.
+3. `store.json` → `version` `1.2` and the 1.2 `whatsNew` are already set; add the
+   new record's `versionId`, `build` and `state` (and `releasedAt` when it ships)
+   once App Store Connect has created the version and a TestFlight build exists.
+   There is no 1.2 record yet, so those fields cannot be invented here; the
+   store-state check fails until they are real.
 4. App Store Connect → **App Information → In-App Purchases** must show both
    products as *Ready to Submit*, and 1.2's submission must include them, or the
    paywall ships with nothing to buy.

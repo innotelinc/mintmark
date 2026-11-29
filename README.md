@@ -219,8 +219,9 @@ edge, so `check-edge-vhost-targets.py` fails if the box stops answering and
 
 ## The iPhone app
 
-*Mintmark Appraisal* is **live on the App Store** — free, no accounts, no in-app
-purchases:
+*Mintmark Appraisal* is **live on the App Store** — free, no accounts, with an
+optional **Mintmark Pro** subscription (100 appraisals a day instead of 25)
+arriving in 1.2:
 
 <https://apps.apple.com/us/app/mintmark-appraisal/id6834939837>
 
@@ -228,7 +229,7 @@ purchases:
 | --- | --- |
 | App Store name | `Mintmark Appraisal` |
 | Bundle id / SKU | `us.inotel.mintmark` / `mintmark` |
-| Version / build | **1.0.0 / 8** (approved 16 November 2026, on sale the same day) |
+| Version / build | **1.1 / 14** on sale 22 November 2026; **1.2** with Mintmark Pro is in preparation |
 | Categories | Reference (primary), Utilities (secondary) |
 | Privacy / support / marketing URLs | `mint.innotel.tech/privacy`, `/support`, `mint.innotel.tech` |
 

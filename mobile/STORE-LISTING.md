@@ -145,28 +145,35 @@ NO ACCOUNT, NO TRACKING
 
 There is no sign-up. Your collection belongs to this device and is keyed to an anonymous id — no email, no password, no advertising identifiers, and nothing is used to track you across other apps.
 
+MINTMARK PRO — OPTIONAL
+
+Mintmark is free and stays usable without paying: 25 appraisals a day. If you appraise a lot, Mintmark Pro raises that to 100 appraisals a day for $3.99 a month or $24.99 a year. Both are auto-renewing subscriptions billed through your Apple ID, and you can cancel any time in Settings. Everything else — identification, grading, the value range, the collection — is identical on both tiers, and neither needs an account.
+
 Free to appraise. Estimates come from one photograph and are not a professional grading or an offer to buy.
 ```
 
-[1,682]. Check the count after any edit; the limit is 4,000.
+[2,130]. Check the count after any edit; the limit is 4,000.
 
 ## What's New — 4000 max
 
 ```
-1.1 brings Mintmark to iPad. The app now installs on iPad as well as iPhone, and the wider screen is used properly: capture, the collection and an appraisal each fill the room instead of stretching a phone layout. Everything else is the app you already had — one photograph in, the identification, a Sheldon grade and a collector-market range out, with the reasoning and the checks that would confirm it. Free, no account, no in-app purchases.
+Mintmark 1.2 adds Mintmark Pro, an optional subscription for people who appraise a lot. The app stays free: 25 appraisals a day, one photograph in, and the identification, Sheldon grade and collector-market range out. Pro raises that to 100 appraisals a day for $3.99 a month or $24.99 a year, auto-renewing and cancellable any time in Settings; every other part of the app is the same on both tiers, and neither needs an account.
 ```
 
-[443]. This is the copy `mobile/scripts/asc-version.mjs` writes onto version 1.1's
-en-US localization, and it is read from `whatsNew` in
+[430]. This is the copy `mobile/scripts/asc-version.mjs` writes onto 1.2's en-US
+localization once the version record exists, and it is read from `whatsNew` in
 [`store.json`](../store.json) rather than kept in the script, so the listing and
-the API write cannot disagree. 1.0 keeps "First release.", which is true of it and
-would read as false next to a 1.1.
+the API write cannot disagree. 1.1's copy — the iPad paragraph ending "Free, no
+account, no in-app purchases." — was written onto 1.1 the same way and stays on
+that record; it is not repeated here because a script pointed at 1.2 would put a
+sentence about having no in-app purchases on the release that sells them. 1.0
+keeps "First release.", which is true of it and would read as false next to a 1.1.
 
 Build 14 is the build for 1.1: the job takes `appId`, `versionId` and `build` from
 [`store.json`](../store.json) — build 14 and version
-`d405a608-72fb-4808-ac33-84b9a6b41fd8` today — so
+`d405a608-72fb-4808-ac33-84b9a6b41fd8` for that release — so
 [`.github/workflows/asc-attach-build.yml`](../.github/workflows/asc-attach-build.yml)
-attaches that build and writes the copy above in one run, with no second place to
+attaches that build and writes the release's copy in one run, with no second place to
 update. Build 13 was put on the same version
 the same way on 18 November 2026 (run
 <https://github.com/innotelinc/mintmark/actions/runs/44347385852>); build 14 replaced it

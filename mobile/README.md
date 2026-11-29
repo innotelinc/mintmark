@@ -78,7 +78,7 @@ minutes). Add yourself to an internal testing group, then install through the
 TestFlight app. The archive and `.ipa` are kept as a workflow artifact for 14
 days.
 
-`marketing_version` (default `1.0`) sets `CFBundleShortVersionString`;
+`marketing_version` (default `1.2`) sets `CFBundleShortVersionString`;
 `CFBundleVersion` is the GitHub run number, so every run supersedes the last.
 
 ### What the workflow does

@@ -20,7 +20,7 @@ on:
         type: boolean
         default: true
       version:
-        description: Version string to act on instead of the pinned 1.1 record (e.g. 1.0, which Apple holds)
+        description: Version string to act on instead of the version pinned in store.json (e.g. 1.1, which Apple holds)
         type: string
         default: ''
 
@@ -42,9 +42,11 @@ jobs:
       ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
       # APP_ID, VERSION_ID and BUILD_NUMBER are not repeated here: the step below
       # reads them from store.json, the one record of what Apple holds, which the
-      # scheduled store-state job also checks against App Store Connect. 1.1 is
-      # READY_FOR_SALE with build 14, so a run into it finds a held version and
-      # returns before writing anything. The next release changes store.json.
+      # scheduled store-state job also checks against App Store Connect. store.json
+      # names 1.2, which has no version record yet, so a run fails at the lookup
+      # before writing anything; a run pointed at 1.1 (which is READY_FOR_SALE with
+      # build 14) finds a held version and returns the same way. Filling in 1.2's
+      # versionId, build and state is what points this job at the new release.
       VERSION_STRING: ${{ inputs.version }}
       DO_ATTACH: ${{ inputs.attach }}
       DO_WHATS_NEW: ${{ inputs.whats_new }}
