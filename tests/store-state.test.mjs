@@ -256,6 +256,23 @@ describe("the listing's copies of store.json", () => {
     );
   });
 
+  it('fails when the keywords hold a space, which App Store Connect rejects', () => {
+    const { root, copy } = checkoutWithCopy('keywords', (keywords) =>
+      // Eight keywords fit even with a space after each comma, so the 100-character
+      // limit stays quiet and the separator is the only thing left to fail.
+      keywords.split(',').slice(0, 8).join(', ')
+    );
+    const result = run(root);
+
+    expect(copy).toContain(', ');
+    expect(copy.length).toBeLessThanOrEqual(100);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      'store.json keywords hold whitespace; App Store Connect wants them comma separated with no spaces'
+    );
+  });
+
   it("fails when the promotional text is over App Store Connect's 170 characters", () => {
     const { root, copy } = checkoutWithCopy(
       'promotionalText',

@@ -139,6 +139,15 @@ function checkRecord() {
       problems.push(`store.json ${key} is ${store[key].length} characters; App Store Connect allows ${max}`);
     }
   }
+  // Apple takes the keywords as a comma-separated list with no spaces at all, so
+  // "coin, silver" fails the upload even though it reads the same. The length
+  // limit above does not catch it: a spaced list can still fit in 100 characters.
+  if (typeof store.keywords === 'string' && /\s/.test(store.keywords)) {
+    problems.push(
+      'store.json keywords hold whitespace; App Store Connect wants them comma ' +
+        'separated with no spaces'
+    );
+  }
   return problems;
 }
 
