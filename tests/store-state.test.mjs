@@ -9,10 +9,11 @@
 // there. Nothing in the checkout under test is touched.
 
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -323,5 +324,157 @@ describe("the listing's copies of store.json", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain('has no fenced Description block');
+  });
+});
+
+// ------------------------------------------------------------ --verify-live
+// The read-only comparison asks App Store Connect what it holds for the version
+// and compares that with store.json, so it is the only check that can see a copy
+// that was pasted into the live listing wrongly. Nothing here touches the network:
+// each checkout gets a stand-in App Store Connect, loaded ahead of the script with
+// node's --import, that answers the few GETs it makes in Apple's shapes.
+
+/** A real P-256 key, so the script's ES256 signing runs for real. */
+const PEM = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' })
+  .toString();
+
+/** The version id the fixture's store.json pins. */
+const VERSION_ID = '00000000-0000-0000-0000-000000000001';
+
+const STUB = `import { readFileSync } from 'node:fs';
+const table = JSON.parse(readFileSync(process.env.STUB_RESPONSES, 'utf8'));
+globalThis.fetch = async (url) => {
+  const path = String(url).replace('https://api.appstoreconnect.apple.com', '');
+  const hit = table.find((row) => path.includes(row.match));
+  if (!hit) throw new Error('the stubbed App Store Connect answers nothing for ' + path);
+  return new Response(JSON.stringify(hit.body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+};
+`;
+
+/** What Apple holds for the fixture's 1.2 version: the record, the build, and the
+ *  copy split across the version localization and the app information. */
+function appleHolds(store) {
+  const version = {
+    type: 'appStoreVersions',
+    id: VERSION_ID,
+    attributes: { versionString: '1.2', appStoreState: 'PREPARE_FOR_SUBMISSION' },
+  };
+  return [
+    {
+      match: '/appStoreVersionLocalizations',
+      body: {
+        data: [
+          {
+            type: 'appStoreVersionLocalizations',
+            id: 'localization-1',
+            attributes: {
+              locale: 'en-US',
+              description: store.description,
+              promotionalText: store.promotionalText,
+              whatsNew: store.whatsNew,
+              keywords: store.keywords,
+            },
+          },
+        ],
+      },
+    },
+    {
+      match: '/appInfos',
+      body: {
+        data: [{ type: 'appInfos', id: 'info-1', attributes: { state: 'READY_FOR_DISTRIBUTION' } }],
+        included: [
+          {
+            type: 'appInfoLocalizations',
+            id: 'info-localization-1',
+            attributes: { locale: 'en-US', subtitle: store.subtitle },
+          },
+        ],
+      },
+    },
+    {
+      match: '?include=build',
+      body: {
+        data: version,
+        included: [{ type: 'builds', id: 'build-1', attributes: { version: '15', processingState: 'VALID' } }],
+      },
+    },
+    { match: '/appStoreVersions?filter', body: { data: [version] } },
+  ];
+}
+
+/** Run --verify-live in a checkout against the stand-in API, optionally after
+ *  changing what Apple is said to hold. */
+function verifyLive(root, store, edit = (table) => table) {
+  const stub = join(root, 'asc-stub.mjs');
+  const responses = join(root, 'asc-responses.json');
+  writeFileSync(stub, STUB);
+  writeFileSync(responses, JSON.stringify(edit(appleHolds(store))));
+  return spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(stub).href, join(root, 'mobile/scripts/store-state.mjs'), '--verify-live'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        STUB_RESPONSES: responses,
+        ASC_KEY_ID: 'STUBKEY123',
+        ASC_ISSUER_ID: '00000000-0000-0000-0000-00000000000a',
+        ASC_PRIVATE_KEY: PEM,
+      },
+    }
+  );
+}
+
+describe('the read-only comparison with App Store Connect', () => {
+  it('passes when Apple holds the record and the copy store.json has', () => {
+    const { root, store } = checkout();
+    const result = verifyLive(root, store);
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+  });
+
+  it("fails when Apple's description is not store.json's", () => {
+    const { root, store } = checkout();
+    const result = verifyLive(root, store, (table) => {
+      table[0].body.data[0].attributes.description = `${store.description} Also on iPad.`;
+      return table;
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      "App Store Connect's en-US version description differs from store.json description"
+    );
+  });
+
+  it("fails when Apple's subtitle is not store.json's, which lives on the app information", () => {
+    const { root, store } = checkout();
+    const result = verifyLive(root, store, (table) => {
+      table[1].body.included[0].attributes.subtitle = 'Grade coins from a photo';
+      return table;
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      "App Store Connect's en-US app information subtitle differs from store.json subtitle"
+    );
+  });
+
+  it('fails when the version has no localization yet', () => {
+    const { root, store } = checkout();
+    const result = verifyLive(root, store, (table) => {
+      table[0].body.data = [];
+      return table;
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('App Store Connect has no en-US localization for 1.2');
   });
 });

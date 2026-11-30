@@ -13,6 +13,13 @@
  *   node scripts/store-state.mjs                 # check the record and the listing block
  *   node scripts/store-state.mjs --write         # rewrite the listing block from store.json
  *   node scripts/store-state.mjs --verify-live   # ask App Store Connect and compare
+ *
+ * `--verify-live` compares what Apple holds with store.json, field by field: the
+ * version, its state, the attached build and the version id, and the copy — the
+ * description, promotional text, What's New and keywords on the version's
+ * localization, and the subtitle on the app information, which is where App Store
+ * Connect keeps each one. A hand-paste that dropped a sentence is then caught by
+ * the daily run instead of by a reader of the live listing.
  *   node scripts/store-state.mjs --github-env    # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
  *
  * `--verify-live` needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY, and only
@@ -358,6 +365,70 @@ async function get(path) {
   return body;
 }
 
+/** Where App Store Connect keeps each copy field: the subtitle is set on the app
+ *  information, the other four on the version's localization. */
+const VERSION_COPY = ['description', 'promotionalText', 'whatsNew', 'keywords'];
+const APP_INFO_COPY = ['subtitle'];
+
+/** Compare one copy field Apple holds with store.json's, naming where Apple keeps
+ *  it so the message points at the field to paste into. */
+function reportCopy(problems, key, held, where) {
+  if (typeof store[key] !== 'string') return;
+  if (typeof held !== 'string' || held.trim() === '') {
+    problems.push(
+      `App Store Connect has no ${where} ${key}; store.json's ${key} is not in the live listing`
+    );
+    return;
+  }
+  if (!sameCopy(held, store[key])) {
+    problems.push(
+      `App Store Connect's ${where} ${key} differs from store.json ${key} ` +
+        `(${held.trim().length} vs ${store[key].trim().length} characters); paste ` +
+        `store.json's wording into it`
+    );
+  }
+}
+
+/**
+ * Read back the copy Apple serves for this version. A localization that does not
+ * exist yet, or a field left empty, is a mismatch rather than a pass: the copy in
+ * store.json is not live until it has been pasted in.
+ */
+async function checkLiveCopy(versionId) {
+  const problems = [];
+  const locale = store.locale || 'en-US';
+  const localizations = await get(
+    `/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations` +
+      `?fields[appStoreVersionLocalizations]=locale,${VERSION_COPY.join(',')}&limit=50`
+  );
+  const row = (localizations?.data || []).find((row) => row.attributes?.locale === locale);
+  if (!row) {
+    problems.push(
+      `App Store Connect has no ${locale} localization for ${store.version}; ` +
+        "store.json's copy is not in the live listing"
+    );
+  } else {
+    for (const key of VERSION_COPY) reportCopy(problems, key, row.attributes[key], `${locale} version`);
+  }
+
+  const infos = await get(
+    `/v1/apps/${store.appId}/appInfos?include=appInfoLocalizations` +
+      `&fields[appInfoLocalizations]=locale,${APP_INFO_COPY.join(',')}&limit=10`
+  );
+  const info = (infos?.included || []).find(
+    (row) => row.type === 'appInfoLocalizations' && row.attributes?.locale === locale
+  );
+  if (!info) {
+    problems.push(
+      `App Store Connect has no ${locale} app information; ` +
+        "store.json's subtitle is not in the live listing"
+    );
+  } else {
+    for (const key of APP_INFO_COPY) reportCopy(problems, key, info.attributes[key], `${locale} app information`);
+  }
+  return problems;
+}
+
 async function checkLive() {
   if (!keyId || !issuer || !pem) {
     die('ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY are all needed to read App Store Connect');
@@ -391,6 +462,7 @@ async function checkLive() {
     if (store.versionId && mine.id !== store.versionId) {
       problems.push(`store.json pins version id ${store.versionId}; Apple has ${mine.id} for ${store.version}`);
     }
+    problems.push(...(await checkLiveCopy(mine.id)));
   }
 
   const newest = [...versions].sort((a, b) =>
