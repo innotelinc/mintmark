@@ -129,6 +129,15 @@ function checkoutWithCopy(key, make) {
   return { root, copy };
 }
 
+/** The generated block prints the What's New length, so a longer copy has to
+ *  update that row too, or the block check fails beside the limit under test. */
+function syncWhatsNewRow(root, copy) {
+  const body = readListing(root);
+  const row = body.match(/^\| What's New \| \d+ characters \|$/m);
+  expect(row, "the generated block has no What's New row").not.toBeNull();
+  writeListing(root, body.replace(row[0], `| What's New | ${copy.length} characters |`));
+}
+
 /** Delete the fenced block holding one copy, leaving the rest of the listing. */
 function dropOne(root, key) {
   const body = readListing(root);
@@ -271,6 +280,21 @@ describe("the listing's copies of store.json", () => {
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain(
       `store.json description is ${copy.length} characters; App Store Connect allows 4000`
+    );
+  });
+
+  it("fails when What's New is over App Store Connect's 4000 characters", () => {
+    const { root, copy } = checkoutWithCopy('whatsNew', (text) =>
+      Array(10).fill(text).join('\n\n')
+    );
+    syncWhatsNewRow(root, copy);
+    const result = run(root);
+
+    expect(copy.length).toBeGreaterThan(4000);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json whatsNew is ${copy.length} characters; App Store Connect allows 4000`
     );
   });
 
