@@ -267,6 +267,10 @@ function scriptPath() {
   return fileURLToPath(import.meta.url).slice(ROOT.length + 1);
 }
 
+/** App Store Connect's limits for a subscription's localized copy: the display
+ *  name the paywall shows and the description beside it. */
+const SUBSCRIPTION_LIMITS = { displayName: 45, description: 80 };
+
 /** App Store Connect's character limits for each copy field. */
 const LIMITS = {
   whatsNew: 4000,
@@ -377,10 +381,6 @@ const APP_INFO_COPY = ['subtitle'];
 
 /** Compare one copy field Apple holds with store.json's, naming where Apple keeps
  *  it so the message points at the field to paste into. */
-/** App Store Connect's limits for a subscription's localized copy. */
-const SUBSCRIPTION_NAME_MAX = 45;
-const SUBSCRIPTION_DESCRIPTION_MAX = 80;
-
 /**
  * The Pro product ids, read from the shared config: that file is what the app asks
  * StoreKit for and what the Worker verifies, so it is the one place they may be
@@ -450,18 +450,18 @@ async function checkLiveSubscriptions(locale) {
     const description = (row.attributes.description || '').trim();
     if (!name) {
       problems.push(`subscription ${id} has no ${locale} display name`);
-    } else if (name.length > SUBSCRIPTION_NAME_MAX) {
+    } else if (name.length > SUBSCRIPTION_LIMITS.displayName) {
       problems.push(
         `subscription ${id}'s ${locale} display name is ${name.length} characters; ` +
-          `App Store Connect allows ${SUBSCRIPTION_NAME_MAX}`
+          `App Store Connect allows ${SUBSCRIPTION_LIMITS.displayName}`
       );
     }
     if (!description) {
       problems.push(`subscription ${id} has no ${locale} description`);
-    } else if (description.length > SUBSCRIPTION_DESCRIPTION_MAX) {
+    } else if (description.length > SUBSCRIPTION_LIMITS.description) {
       problems.push(
         `subscription ${id}'s ${locale} description is ${description.length} characters; ` +
-          `App Store Connect allows ${SUBSCRIPTION_DESCRIPTION_MAX}`
+          `App Store Connect allows ${SUBSCRIPTION_LIMITS.description}`
       );
     }
   }
@@ -588,6 +588,13 @@ const HANDOFF_FIELDS = [
   { key: 'whatsNew', where: 'Version page → What\'s New in This Version' },
 ];
 
+/** The two pieces of copy each Pro subscription needs, keyed in store.json's
+ *  `subscriptions` entries by product id. */
+const HANDOFF_SUBSCRIPTION_FIELDS = [
+  { key: 'displayName', where: 'Display Name', max: SUBSCRIPTION_LIMITS.displayName },
+  { key: 'description', where: 'Description', max: SUBSCRIPTION_LIMITS.description },
+];
+
 /**
  * The copy, ready to paste: one block per field, unmodified, with the character
  * count against App Store Connect's limit. Fenced as text so nothing re-wraps or
@@ -611,6 +618,31 @@ function renderHandoff() {
       continue;
     }
     lines.push(`## ${where} — ${copy.length} / ${LIMITS[key]} characters`, '', '```text', copy, '```');
+  }
+  const subscriptions = Array.isArray(store.subscriptions) ? store.subscriptions : [];
+  const ids = proProductIds();
+  if (!ids.length) {
+    lines.push('', '## Subscriptions', '', 'src/shared/config.ts declares no PRO_*_PRODUCT ids.');
+  }
+  for (const id of ids) {
+    const product = subscriptions.find((row) => row.productId === id);
+    lines.push('', `## Subscription ${id}`);
+    if (!product) {
+      lines.push(
+        '',
+        `store.json's "subscriptions" holds no ${id}; add its display name and description there.`
+      );
+      continue;
+    }
+    for (const { key, where, max } of HANDOFF_SUBSCRIPTION_FIELDS) {
+      const copy = product[key];
+      lines.push('');
+      if (typeof copy !== 'string') {
+        lines.push(`### ${where} — not in store.json`, '', `the ${id} entry holds no "${key}".`);
+        continue;
+      }
+      lines.push(`### ${where} — ${copy.length} / ${max} characters`, '', '```text', copy, '```');
+    }
   }
   lines.push(
     '',

@@ -9,6 +9,18 @@
   "subtitle": "Grade any coin from a photo",
   "promotionalText": "Point your camera at a coin: Mintmark names it, grades the wear on the 1-70 Sheldon scale, and gives a collector-market value range, with the reasons behind it.",
   "keywords": "collector,numismatic,appraisal,silver,gold,penny,quarter,rare,mint,error,currency,value,identify",
+  "subscriptions": [
+    {
+      "productId": "us.inotel.mintmark.pro.monthly",
+      "displayName": "Mintmark Pro",
+      "description": "100 coin appraisals a day instead of 25. Everything else stays free."
+    },
+    {
+      "productId": "us.inotel.mintmark.pro.yearly",
+      "displayName": "Mintmark Pro",
+      "description": "100 coin appraisals a day instead of 25. Everything else stays free."
+    }
+  ],
   "listingDoc": "mobile/STORE-LISTING.md",
   "listingBlock": true,
   "notes": "1.2 is the release that puts Mintmark Pro on sale; 1.1 (build 14) went on sale on 22 November 2026 and stays untouched. The version string is 1.2 because that is what the TestFlight job stamps as CFBundleShortVersionString, and a build only attaches to a version record that matches it. versionId, build, state and releasedAt are deliberately absent: they belong to the App Store Connect record and to the TestFlight run, which do not exist yet. Create the 1.2 version record, upload a build, then add its id, the CFBundleVersion that run stamped, the record's state and its releasedAt. Until then mobile/scripts/store-state.mjs fails on the missing build and state and cannot regenerate the listing block. description is the copy the listing prints for 1.2 and the one to paste into the app's metadata; Apple still serves 1.1's description until that write happens."

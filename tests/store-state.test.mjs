@@ -353,6 +353,28 @@ describe('the App Store Connect hand-off', () => {
     }
   });
 
+  it("prints each Pro subscription's copy with its own limits", () => {
+    const { root } = checkout();
+    const store = JSON.parse(readFileSync(join(root, 'store.json'), 'utf8'));
+    const result = run(root, '--handoff');
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(store.subscriptions).toHaveLength(2);
+    for (const product of store.subscriptions) {
+      expect(product.description.length).toBeLessThanOrEqual(80);
+      expect(product.displayName.length).toBeLessThanOrEqual(45);
+      expect(result.stdout).toContain(`## Subscription ${product.productId}`);
+      expect(result.stdout).toContain(
+        `### Display Name — ${product.displayName.length} / 45 characters`
+      );
+      expect(result.stdout).toContain(
+        `### Description — ${product.description.length} / 80 characters`
+      );
+      expect(result.stdout).toContain(`\`\`\`text\n${product.description}\n\`\`\``);
+    }
+  });
+
   it('still prints the copy before the version record exists', () => {
     // The paste happens before App Store Connect has a version or a build, so the
     // report cannot require the fields that only exist afterwards.
