@@ -69,7 +69,7 @@ function checkout() {
  *  failure can only come from the drift check reading the wording. */
 function reword(copy) {
   const word = copy.match(/[A-Za-z]{3,}/);
-  expect(word, 'store.json whatsNew has no word to reword').not.toBeNull();
+  expect(word, `${copy} has no word to reword`).not.toBeNull();
   const [first] = word;
   return copy.replace(first, `${first[0] === 'Z' ? 'Y' : 'Z'}${first.slice(1)}`);
 }
@@ -416,8 +416,14 @@ globalThis.fetch = async (url) => {
 `;
 
 /** What Apple holds for the fixture's 1.2 version: the record, the build, and the
- *  copy split across the version localization and the app information. */
+ *  copy split across the version localization, the app information and each
+ *  subscription's localization. The subscription copy comes from store.json's
+ *  `subscriptions` entries, so a case can reword one and expect a mismatch. */
 function appleHolds(store) {
+  const proCopy = (productId) => {
+    const product = store.subscriptions.find((row) => row.productId === productId);
+    return { locale: 'en-US', name: product.displayName, description: product.description };
+  };
   const version = {
     type: 'appStoreVersions',
     id: VERSION_ID,
@@ -470,11 +476,7 @@ function appleHolds(store) {
           {
             type: 'subscriptionLocalizations',
             id: 'sub-localization-1',
-            attributes: {
-              locale: 'en-US',
-              name: 'Mintmark Pro',
-              description: '100 coin appraisals a day instead of 25. Everything else stays free.',
-            },
+            attributes: proCopy('us.inotel.mintmark.pro.monthly'),
           },
         ],
       },
@@ -486,11 +488,7 @@ function appleHolds(store) {
           {
             type: 'subscriptionLocalizations',
             id: 'sub-localization-2',
-            attributes: {
-              locale: 'en-US',
-              name: 'Mintmark Pro',
-              description: '100 coin appraisals a day instead of 25. Everything else stays free.',
-            },
+            attributes: proCopy('us.inotel.mintmark.pro.yearly'),
           },
         ],
       },
@@ -621,6 +619,52 @@ describe('the read-only comparison with App Store Connect', () => {
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain('subscription us.inotel.mintmark.pro.monthly is MISSING_METADATA');
     expect(result.stderr).toContain('to be READY_TO_SUBMIT');
+  });
+
+  it("fails when a Pro product's display name is reworded, even at the same length", () => {
+    const { root, store } = checkout();
+    const product = store.subscriptions.find(
+      (row) => row.productId === 'us.inotel.mintmark.pro.monthly'
+    );
+    const name = reword(product.displayName);
+    const result = verifyLive(root, store, (table) => {
+      const localizations = answer(table, '/subscriptions/sub-monthly/subscriptionLocalizations');
+      localizations.data[0].attributes.name = name;
+      return table;
+    });
+
+    // Same length, so the 45-character limit stays quiet and the wording is the
+    // only thing left to fail.
+    expect(name).not.toBe(product.displayName);
+    expect(name).toHaveLength(product.displayName.length);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      "subscription us.inotel.mintmark.pro.monthly's en-US display name differs from store.json's " +
+        `(${name.length} vs ${product.displayName.length} characters)`
+    );
+  });
+
+  it("fails when a Pro product's description is reworded, even at the same length", () => {
+    const { root, store } = checkout();
+    const product = store.subscriptions.find(
+      (row) => row.productId === 'us.inotel.mintmark.pro.yearly'
+    );
+    const description = reword(product.description);
+    const result = verifyLive(root, store, (table) => {
+      const localizations = answer(table, '/subscriptions/sub-yearly/subscriptionLocalizations');
+      localizations.data[0].attributes.description = description;
+      return table;
+    });
+
+    expect(description).not.toBe(product.description);
+    expect(description).toHaveLength(product.description.length);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      "subscription us.inotel.mintmark.pro.yearly's en-US description differs from store.json's " +
+        `(${description.length} vs ${product.description.length} characters)`
+    );
   });
 
   it("fails when a Pro product's display name is over 45 characters", () => {

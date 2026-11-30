@@ -22,9 +22,10 @@
  * localization, and the subtitle on the app information, which is where App Store
  * Connect keeps each one; and the two Mintmark Pro subscriptions, each of which has
  * to be READY_TO_SUBMIT with a display name and description inside Apple's 45 and
- * 80 characters, or 1.2's paywall ships with nothing to buy. A hand-paste that
- * dropped a sentence is then caught by the daily run instead of by a reader of the
- * live listing.
+ * 80 characters and holding store.json's wording, or 1.2's paywall ships with
+ * nothing to buy or sells it under copy nobody reviewed. A hand-paste that dropped
+ * a sentence is then caught by the daily run instead of by a reader of the live
+ * listing.
  *
  * `--verify-live` needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY, and only
  * ever issues GETs: this file cannot change anything at Apple.
@@ -395,10 +396,28 @@ function proProductIds() {
 }
 
 /**
+ * Compare one piece of a subscription's localized copy with the same field in
+ * store.json's `subscriptions` entry for that product. The wording is what the
+ * paywall sells, so a reworded display name at the same length is still a
+ * different promise from the one the repository records.
+ */
+function reportSubscriptionCopy(problems, id, where, field, held, wanted) {
+  if (typeof wanted !== 'string') return;
+  if (!sameCopy(held, wanted)) {
+    problems.push(
+      `subscription ${id}'s ${where} ${field} differs from store.json's ` +
+        `(${held.trim().length} vs ${wanted.trim().length} characters); paste ` +
+        "store.json's subscriptions wording into it"
+    );
+  }
+}
+
+/**
  * The two subscriptions 1.2 submits. Each has to be in the group's subscription
  * list with a state Apple will accept in a submission, and each needs localized
  * copy: the display name and description are what the paywall and the App Store
- * show, and Apple rejects the metadata when either is missing or too long.
+ * show, so Apple rejects the metadata when either is missing or too long, and the
+ * copy is checked against store.json's wording rather than only its length.
  */
 async function checkLiveSubscriptions(locale) {
   const problems = [];
@@ -420,6 +439,8 @@ async function checkLiveSubscriptions(locale) {
       .map((row) => [row.attributes?.productId, row])
   );
 
+  const subscriptions = Array.isArray(store.subscriptions) ? store.subscriptions : [];
+
   for (const id of ids) {
     const product = held.get(id);
     if (!product) {
@@ -427,6 +448,13 @@ async function checkLiveSubscriptions(locale) {
         `App Store Connect has no subscription ${id}; 1.2's paywall would ship with nothing to buy`
       );
       continue;
+    }
+    const wanted = subscriptions.find((row) => row.productId === id);
+    if (!wanted) {
+      problems.push(
+        `store.json's subscriptions has no ${id}; there is no recorded copy to compare ` +
+          "App Store Connect's with"
+      );
     }
     if (product.attributes.state !== 'READY_TO_SUBMIT') {
       problems.push(
@@ -448,6 +476,8 @@ async function checkLiveSubscriptions(locale) {
     }
     const name = (row.attributes.name || '').trim();
     const description = (row.attributes.description || '').trim();
+    // One failure per field: a copy that is missing or over its limit is
+    // reported as that, and only a copy Apple will accept is compared by wording.
     if (!name) {
       problems.push(`subscription ${id} has no ${locale} display name`);
     } else if (name.length > SUBSCRIPTION_LIMITS.displayName) {
@@ -455,6 +485,8 @@ async function checkLiveSubscriptions(locale) {
         `subscription ${id}'s ${locale} display name is ${name.length} characters; ` +
           `App Store Connect allows ${SUBSCRIPTION_LIMITS.displayName}`
       );
+    } else if (wanted) {
+      reportSubscriptionCopy(problems, id, locale, 'display name', name, wanted.displayName);
     }
     if (!description) {
       problems.push(`subscription ${id} has no ${locale} description`);
@@ -463,6 +495,8 @@ async function checkLiveSubscriptions(locale) {
         `subscription ${id}'s ${locale} description is ${description.length} characters; ` +
           `App Store Connect allows ${SUBSCRIPTION_LIMITS.description}`
       );
+    } else if (wanted) {
+      reportSubscriptionCopy(problems, id, locale, 'description', description, wanted.description);
     }
   }
   return problems;
