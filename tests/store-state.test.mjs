@@ -1,7 +1,8 @@
 // Copy drift: mobile/scripts/store-state.mjs compares the copy under the listing's
-// "## What's New" and "## Description" headings with store.json's whatsNew and
-// description, because that copy is what a release writes onto App Store Connect
-// and what a reader copies into it. The script resolves the repository from its
+// "## What's New", "## Description", "## Subtitle", "## Promotional text" and
+// "## Keywords" headings with store.json's matching keys, because that copy is
+// what a release writes onto App Store Connect and what a reader copies into it.
+// The script resolves the repository from its
 // own location rather than the working directory, so each case builds a throwaway
 // checkout — the script, a .git marker, a store record completed the way 1.2's
 // will read once a build is attached, and the real listing — and runs the script
@@ -73,6 +74,9 @@ function reword(copy) {
 const COPIES = {
   whatsNew: { name: "What's New", pattern: /^##\s+What's New\b/m },
   description: { name: 'Description', pattern: /^##\s+Description\b/m },
+  subtitle: { name: 'Subtitle', pattern: /^##\s+Subtitle\b/m },
+  promotionalText: { name: 'Promotional text', pattern: /^##\s+Promotional text\b/m },
+  keywords: { name: 'Keywords', pattern: /^##\s+Keywords\b/m },
 };
 
 /** The fenced block that holds one copy the listing repeats. */
@@ -142,6 +146,44 @@ describe("the listing's copies of store.json", () => {
     expect(result.stderr).toContain('Description copy differs from store.json description');
     expect(result.stderr).toContain(`${length} vs ${length} characters`);
     expect(result.stderr).toContain('under "## Description"');
+  });
+
+  it('fails when the subtitle copy is reworded, even at the same length', () => {
+    const { root, store } = checkout();
+    const length = rewordOne(root, store, 'subtitle');
+    const result = run(root);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain('Subtitle copy differs from store.json subtitle');
+    expect(result.stderr).toContain(`${length} vs ${length} characters`);
+    expect(result.stderr).toContain('under "## Subtitle"');
+  });
+
+  it('fails when the promotional text copy is reworded, even at the same length', () => {
+    const { root, store } = checkout();
+    const length = rewordOne(root, store, 'promotionalText');
+    const result = run(root);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      'Promotional text copy differs from store.json promotionalText'
+    );
+    expect(result.stderr).toContain(`${length} vs ${length} characters`);
+    expect(result.stderr).toContain('under "## Promotional text"');
+  });
+
+  it('fails when the keywords copy is reworded, even at the same length', () => {
+    const { root, store } = checkout();
+    const length = rewordOne(root, store, 'keywords');
+    const result = run(root);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain('Keywords copy differs from store.json keywords');
+    expect(result.stderr).toContain(`${length} vs ${length} characters`);
+    expect(result.stderr).toContain('under "## Keywords"');
   });
 
   it("fails when the fenced What's New block is gone", () => {

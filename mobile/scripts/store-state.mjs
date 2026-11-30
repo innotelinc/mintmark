@@ -5,9 +5,10 @@
  *
  * `store.json` at the repository root is the single source: the App Store
  * workflow reads its app id, version id and build instead of carrying copies;
- * the listing document carries a block generated from it; the What's New and
- * Description copies in that listing are compared with store.json's; and the
- * scheduled job reads the same file and asks Apple whether it is still true.
+ * the listing document carries a block generated from it; the copy that listing
+ * repeats for What's New, Description, the subtitle, the promotional text and the
+ * keywords is compared with store.json's; and the scheduled job reads the same
+ * file and asks Apple whether it is still true.
  *
  *   node scripts/store-state.mjs                 # check the record and the listing block
  *   node scripts/store-state.mjs --write         # rewrite the listing block from store.json
@@ -133,9 +134,9 @@ function checkRecord() {
   if (store.notes !== undefined && typeof store.notes !== 'string') {
     problems.push('store.json "notes" must be a string');
   }
-  for (const key of ['whatsNew', 'description']) {
-    if (typeof store[key] === 'string' && store[key].length > 4000) {
-      problems.push(`store.json ${key} is ${store[key].length} characters; App Store Connect allows 4000`);
+  for (const [key, max] of Object.entries(LIMITS)) {
+    if (typeof store[key] === 'string' && store[key].length > max) {
+      problems.push(`store.json ${key} is ${store[key].length} characters; App Store Connect allows ${max}`);
     }
   }
   return problems;
@@ -191,7 +192,7 @@ function checkListing() {
     } catch (err) {
       return [`${store.listingDoc} is not valid JSON: ${err.message}`];
     }
-    for (const key of ['version', 'whatsNew', 'description']) {
+    for (const key of ['version', ...COPY_FIELDS.map((field) => field.key)]) {
       if (listing[key] === undefined || store[key] === undefined) continue;
       if (String(listing[key]) !== String(store[key])) {
         problems.push(`${store.listingDoc} has ${key} "${listing[key]}"; store.json says "${store[key]}"`);
@@ -245,13 +246,25 @@ function scriptPath() {
   return fileURLToPath(import.meta.url).slice(ROOT.length + 1);
 }
 
+/** App Store Connect's character limits for each copy field. */
+const LIMITS = {
+  whatsNew: 4000,
+  description: 4000,
+  subtitle: 30,
+  promotionalText: 170,
+  keywords: 100,
+};
+
 /** The copy fields the listing repeats for a reader, each compared with the same
- *  key in store.json. What's New is written by `asc-version.mjs` and Description
- *  is pasted into the app's metadata, so both have to hold store.json's words,
- *  not merely its length. */
+ *  key in store.json. What's New is written by `asc-version.mjs`; Description,
+ *  the subtitle, the promotional text and the keywords are pasted into the app's
+ *  metadata. Each has to hold store.json's words, not merely its length. */
 const COPY_FIELDS = [
   { key: 'whatsNew', name: "What's New", heading: /^##\s+What's New\b.*$/m },
   { key: 'description', name: 'Description', heading: /^##\s+Description\b.*$/m },
+  { key: 'subtitle', name: 'Subtitle', heading: /^##\s+Subtitle\b.*$/m },
+  { key: 'promotionalText', name: 'Promotional text', heading: /^##\s+Promotional text\b.*$/m },
+  { key: 'keywords', name: 'Keywords', heading: /^##\s+Keywords\b.*$/m },
 ];
 
 /** The copy inside the fenced block under the given heading, or null when the

@@ -10,9 +10,10 @@ The app record is **Mintmark Appraisal**, bundle id `us.inotel.mintmark`, SKU
 The block below is generated from [`store.json`](../store.json), which is the one
 record of what Apple holds. The version job reads its app id, version id and build
 from that file instead of carrying copies, and `mobile/scripts/store-state.mjs`
-checks this block against it — and the What's New and Description copies below
-against `whatsNew` and `description` in the same file — so the listing cannot
-quietly disagree with the workflow. Change `store.json` first, then run
+checks this block against it — and the copy below for What's New, Description,
+the subtitle, the promotional text and the keywords against `whatsNew`,
+`description`, `subtitle`, `promotionalText` and `keywords` in the same file — so
+the listing cannot quietly disagree with the workflow. Change `store.json` first, then run
 `node mobile/scripts/store-state.mjs --write` to regenerate the block. A
 scheduled read-only run of `.github/workflows/store-state.yml` asks Apple the same
 question once a day and fails when the answer has moved.
