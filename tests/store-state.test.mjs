@@ -327,6 +327,41 @@ describe("the listing's copies of store.json", () => {
   });
 });
 
+// ------------------------------------------------------------------ --handoff
+
+describe('the App Store Connect hand-off', () => {
+  it('prints every field the copy goes into, with its count', () => {
+    const { root, store } = checkout();
+    const result = run(root, '--handoff');
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    for (const [where, key, limit] of [
+      ['App Information → Subtitle', 'subtitle', 30],
+      ['Version page → Promotional Text', 'promotionalText', 170],
+      ['Version page → Description', 'description', 4000],
+      ['Version page → Keywords', 'keywords', 100],
+      ["Version page → What's New in This Version", 'whatsNew', 4000],
+    ]) {
+      expect(result.stdout).toContain(`## ${where} — ${store[key].length} / ${limit} characters`);
+      expect(result.stdout, `${where} does not print store.json's exact copy`).toContain(
+        `\`\`\`text\n${store[key]}\n\`\`\``
+      );
+    }
+  });
+
+  it('still prints the copy before the version record exists', () => {
+    // The paste happens before App Store Connect has a version or a build, so the
+    // report cannot require the fields that only exist afterwards.
+    const result = run(ROOT, '--handoff');
+    const store = JSON.parse(readFileSync(join(ROOT, 'store.json'), 'utf8'));
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('not recorded yet');
+    expect(result.stdout).toContain(`## Version page → Description — ${store.description.length} / 4000`);
+  });
+});
+
 // ------------------------------------------------------------ --verify-live
 // The read-only comparison asks App Store Connect what it holds for the version
 // and compares that with store.json, so it is the only check that can see a copy

@@ -21,6 +21,7 @@
  * Connect keeps each one. A hand-paste that dropped a sentence is then caught by
  * the daily run instead of by a reader of the live listing.
  *   node scripts/store-state.mjs --github-env    # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
+ *   node scripts/store-state.mjs --handoff       # print the copy each App Store Connect field needs
  *
  * `--verify-live` needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY, and only
  * ever issues GETs: this file cannot change anything at Apple.
@@ -44,6 +45,7 @@ const value = (name) => {
 const WRITE = has('--write');
 const VERIFY_LIVE = has('--verify-live');
 const GITHUB_ENV = has('--github-env');
+const PRINT_HANDOFF = has('--handoff');
 const SUMMARY = value('--summary');
 
 /** The App Store states a version can be in, as App Store Connect spells them. */
@@ -477,12 +479,68 @@ async function checkLive() {
   return problems;
 }
 
+// ------------------------------------------------------------------ handoff
+
+/** Each copy field with the App Store Connect place it is typed into, in the
+ *  order that page shows it: the subtitle sits on the app information, the other
+ *  four on the version page. */
+const HANDOFF_FIELDS = [
+  { key: 'subtitle', where: 'App Information → Subtitle' },
+  { key: 'promotionalText', where: 'Version page → Promotional Text' },
+  { key: 'description', where: 'Version page → Description' },
+  { key: 'keywords', where: 'Version page → Keywords' },
+  { key: 'whatsNew', where: 'Version page → What\'s New in This Version' },
+];
+
+/**
+ * The copy, ready to paste: one block per field, unmodified, with the character
+ * count against App Store Connect's limit. Fenced as text so nothing re-wraps or
+ * reformats the words on the way through.
+ */
+function renderHandoff() {
+  const lines = [
+    `# App Store Connect hand-off — ${store.app} ${store.version}`,
+    '',
+    `App id \`${store.appId}\`, bundle \`${store.bundleId}\`, build ` +
+      `\`${store.build ?? 'not recorded yet'}\`, state \`${store.state ?? 'not recorded yet'}\`.`,
+    '',
+    'Paste each block exactly as it stands, line breaks included. The count is',
+    "characters against App Store Connect's limit for that field.",
+  ];
+  for (const { key, where } of HANDOFF_FIELDS) {
+    const copy = store[key];
+    lines.push('');
+    if (typeof copy !== 'string') {
+      lines.push(`## ${where} — not in store.json`, '', `store.json holds no "${key}".`);
+      continue;
+    }
+    lines.push(`## ${where} — ${copy.length} / ${LIMITS[key]} characters`, '', '```text', copy, '```');
+  }
+  lines.push(
+    '',
+    '## Typed by hand, not from store.json',
+    '',
+    '- Review notes and the sandbox Apple ID: docs/premium.md, "Before you archive 1.2".',
+    '- Privacy answers gain one row: Purchases → Purchase History.',
+    '- Both Pro products must show as Ready to Submit and be attached to 1.2.',
+    ''
+  );
+  return lines.join('\n');
+}
+
 // -------------------------------------------------------------------- main
 
 function summary(lines) {
   const text = `${lines.join('\n')}\n`;
   if (SUMMARY) writeFileSync(SUMMARY, text, { flag: 'a' });
   writeSync(1, text);
+}
+
+if (PRINT_HANDOFF) {
+  // A report, not a check: it prints the copy even while the record is incomplete,
+  // because the paste happens before the version record's fields can be filled.
+  say(renderHandoff());
+  process.exit(0);
 }
 
 if (GITHUB_ENV) {
