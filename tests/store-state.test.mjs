@@ -107,6 +107,28 @@ function rewordOne(root, store, key) {
   return copy.length;
 }
 
+/** A checkout that already passes, carrying a replacement copy for one field in
+ *  both store.json and the listing, so a failure can only come from another
+ *  check on that field (its App Store Connect length limit, say). `make` gets
+ *  the copy store.json holds, so a longer one can be grown from the real
+ *  text rather than spelled out. */
+function checkoutWithCopy(key, make) {
+  const { root } = checkout();
+  const path = join(root, 'store.json');
+  const store = JSON.parse(readFileSync(path, 'utf8'));
+  const original = store[key].trim();
+  const copy = typeof make === 'function' ? make(original) : make;
+  store[key] = copy;
+  writeFileSync(path, `${JSON.stringify(store, null, 2)}\n`);
+
+  const body = readListing(root);
+  const { open, close } = copyBounds(body, key);
+  const block = body.slice(open, close);
+  expect(block, `${COPIES[key].name} does not hold store.json's copy`).toContain(original);
+  writeListing(root, body.slice(0, open) + block.replace(original, copy) + body.slice(close));
+  return { root, copy };
+}
+
 /** Delete the fenced block holding one copy, leaving the rest of the listing. */
 function dropOne(root, key) {
   const body = readListing(root);
@@ -194,6 +216,35 @@ describe("the listing's copies of store.json", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain("has no fenced What's New block");
+  });
+
+  it("fails when the subtitle is over App Store Connect's 30 characters", () => {
+    const { root, copy } = checkoutWithCopy(
+      'subtitle',
+      'Grade every coin from one clear photograph, free'
+    );
+    const result = run(root);
+
+    // The listing holds the same over-long subtitle, so the drift check passes
+    // and the limit is the only thing left to fail.
+    expect(copy.length).toBeGreaterThan(30);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json subtitle is ${copy.length} characters; App Store Connect allows 30`
+    );
+  });
+
+  it("fails when the keywords are over App Store Connect's 100 characters", () => {
+    const { root, copy } = checkoutWithCopy('keywords', (keywords) => `${keywords},bullion`);
+    const result = run(root);
+
+    expect(copy.length).toBeGreaterThan(100);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json keywords is ${copy.length} characters; App Store Connect allows 100`
+    );
   });
 
   it('fails when the fenced Description block is gone', () => {
