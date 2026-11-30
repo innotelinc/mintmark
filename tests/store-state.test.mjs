@@ -247,6 +247,33 @@ describe("the listing's copies of store.json", () => {
     );
   });
 
+  it("fails when the promotional text is over App Store Connect's 170 characters", () => {
+    const { root, copy } = checkoutWithCopy(
+      'promotionalText',
+      (text) => `${text} Mintmark Pro raises the daily limit.`
+    );
+    const result = run(root);
+
+    expect(copy.length).toBeGreaterThan(170);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json promotionalText is ${copy.length} characters; App Store Connect allows 170`
+    );
+  });
+
+  it("fails when the description is over App Store Connect's 4000 characters", () => {
+    const { root, copy } = checkoutWithCopy('description', (text) => `${text}\n\n${text}`);
+    const result = run(root);
+
+    expect(copy.length).toBeGreaterThan(4000);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json description is ${copy.length} characters; App Store Connect allows 4000`
+    );
+  });
+
   it('fails when the fenced Description block is gone', () => {
     const { root } = checkout();
     dropOne(root, 'description');
