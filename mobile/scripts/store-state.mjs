@@ -13,15 +13,18 @@
  *   node scripts/store-state.mjs                 # check the record and the listing block
  *   node scripts/store-state.mjs --write         # rewrite the listing block from store.json
  *   node scripts/store-state.mjs --verify-live   # ask App Store Connect and compare
- *
- * `--verify-live` compares what Apple holds with store.json, field by field: the
- * version, its state, the attached build and the version id, and the copy — the
- * description, promotional text, What's New and keywords on the version's
- * localization, and the subtitle on the app information, which is where App Store
- * Connect keeps each one. A hand-paste that dropped a sentence is then caught by
- * the daily run instead of by a reader of the live listing.
  *   node scripts/store-state.mjs --github-env    # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
  *   node scripts/store-state.mjs --handoff       # print the copy each App Store Connect field needs
+ *
+ * `--verify-live` compares what Apple holds with store.json, field by field: the
+ * version, its state, the attached build and the version id; the copy — the
+ * description, promotional text, What's New and keywords on the version's
+ * localization, and the subtitle on the app information, which is where App Store
+ * Connect keeps each one; and the two Mintmark Pro subscriptions, each of which has
+ * to be READY_TO_SUBMIT with a display name and description inside Apple's 45 and
+ * 80 characters, or 1.2's paywall ships with nothing to buy. A hand-paste that
+ * dropped a sentence is then caught by the daily run instead of by a reader of the
+ * live listing.
  *
  * `--verify-live` needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY, and only
  * ever issues GETs: this file cannot change anything at Apple.
@@ -374,6 +377,97 @@ const APP_INFO_COPY = ['subtitle'];
 
 /** Compare one copy field Apple holds with store.json's, naming where Apple keeps
  *  it so the message points at the field to paste into. */
+/** App Store Connect's limits for a subscription's localized copy. */
+const SUBSCRIPTION_NAME_MAX = 45;
+const SUBSCRIPTION_DESCRIPTION_MAX = 80;
+
+/**
+ * The Pro product ids, read from the shared config: that file is what the app asks
+ * StoreKit for and what the Worker verifies, so it is the one place they may be
+ * spelled. Renaming a constant there without a subscription at Apple fails here.
+ */
+function proProductIds() {
+  const path = join(ROOT, 'src/shared/config.ts');
+  if (!existsSync(path)) return [];
+  return [...readFileSync(path, 'utf8').matchAll(/export const PRO_[A-Z]+_PRODUCT = '([^']+)'/g)].map(
+    (found) => found[1]
+  );
+}
+
+/**
+ * The two subscriptions 1.2 submits. Each has to be in the group's subscription
+ * list with a state Apple will accept in a submission, and each needs localized
+ * copy: the display name and description are what the paywall and the App Store
+ * show, and Apple rejects the metadata when either is missing or too long.
+ */
+async function checkLiveSubscriptions(locale) {
+  const problems = [];
+  const ids = proProductIds();
+  if (!ids.length) {
+    problems.push(
+      'src/shared/config.ts declares no PRO_*_PRODUCT ids; the Pro subscriptions cannot be checked'
+    );
+    return problems;
+  }
+  const groups = await get(
+    `/v1/apps/${store.appId}/subscriptionGroups?include=subscriptions` +
+      '&fields[subscriptionGroups]=referenceName&fields[subscriptions]=name,productId,state' +
+      '&limit=50&limit[subscriptions]=50'
+  );
+  const held = new Map(
+    (groups?.included || [])
+      .filter((row) => row.type === 'subscriptions')
+      .map((row) => [row.attributes?.productId, row])
+  );
+
+  for (const id of ids) {
+    const product = held.get(id);
+    if (!product) {
+      problems.push(
+        `App Store Connect has no subscription ${id}; 1.2's paywall would ship with nothing to buy`
+      );
+      continue;
+    }
+    if (product.attributes.state !== 'READY_TO_SUBMIT') {
+      problems.push(
+        `subscription ${id} is ${product.attributes.state}; 1.2 has to submit it, so it has ` +
+          'to be READY_TO_SUBMIT'
+      );
+    }
+    const localizations = await get(
+      `/v1/subscriptions/${product.id}/subscriptionLocalizations` +
+        '?fields[subscriptionLocalizations]=locale,name,description&limit=50'
+    );
+    const row = (localizations?.data || []).find((row) => row.attributes?.locale === locale);
+    if (!row) {
+      problems.push(
+        `subscription ${id} has no ${locale} localization; App Store Connect needs a display ` +
+          'name and description for it'
+      );
+      continue;
+    }
+    const name = (row.attributes.name || '').trim();
+    const description = (row.attributes.description || '').trim();
+    if (!name) {
+      problems.push(`subscription ${id} has no ${locale} display name`);
+    } else if (name.length > SUBSCRIPTION_NAME_MAX) {
+      problems.push(
+        `subscription ${id}'s ${locale} display name is ${name.length} characters; ` +
+          `App Store Connect allows ${SUBSCRIPTION_NAME_MAX}`
+      );
+    }
+    if (!description) {
+      problems.push(`subscription ${id} has no ${locale} description`);
+    } else if (description.length > SUBSCRIPTION_DESCRIPTION_MAX) {
+      problems.push(
+        `subscription ${id}'s ${locale} description is ${description.length} characters; ` +
+          `App Store Connect allows ${SUBSCRIPTION_DESCRIPTION_MAX}`
+      );
+    }
+  }
+  return problems;
+}
+
 function reportCopy(problems, key, held, where) {
   if (typeof store[key] !== 'string') return;
   if (typeof held !== 'string' || held.trim() === '') {
@@ -466,6 +560,8 @@ async function checkLive() {
     }
     problems.push(...(await checkLiveCopy(mine.id)));
   }
+
+  problems.push(...(await checkLiveSubscriptions(store.locale || 'en-US')));
 
   const newest = [...versions].sort((a, b) =>
     newer(a.attributes.versionString, b.attributes.versionString)

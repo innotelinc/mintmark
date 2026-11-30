@@ -53,6 +53,9 @@ function checkout() {
   mkdirSync(join(root, '.git'));
   mkdirSync(join(root, 'mobile/scripts'), { recursive: true });
   copyFileSync(SCRIPT, join(root, 'mobile/scripts/store-state.mjs'));
+  // --verify-live reads the Pro product ids from the shared config.
+  mkdirSync(join(root, 'src/shared'), { recursive: true });
+  copyFileSync(join(ROOT, 'src/shared/config.ts'), join(root, 'src/shared/config.ts'));
   const store = fixtureStore();
   writeFileSync(join(root, 'store.json'), `${JSON.stringify(store, null, 2)}\n`);
   writeFileSync(join(root, LISTING), readFileSync(join(ROOT, LISTING), 'utf8'));
@@ -438,8 +441,75 @@ function appleHolds(store) {
       },
     },
     { match: '/appStoreVersions?filter', body: { data: [version] } },
+    {
+      match: '/subscriptions/sub-monthly/subscriptionLocalizations',
+      body: {
+        data: [
+          {
+            type: 'subscriptionLocalizations',
+            id: 'sub-localization-1',
+            attributes: {
+              locale: 'en-US',
+              name: 'Mintmark Pro',
+              description: '100 coin appraisals a day instead of 25. Everything else stays free.',
+            },
+          },
+        ],
+      },
+    },
+    {
+      match: '/subscriptions/sub-yearly/subscriptionLocalizations',
+      body: {
+        data: [
+          {
+            type: 'subscriptionLocalizations',
+            id: 'sub-localization-2',
+            attributes: {
+              locale: 'en-US',
+              name: 'Mintmark Pro',
+              description: '100 coin appraisals a day instead of 25. Everything else stays free.',
+            },
+          },
+        ],
+      },
+    },
+    {
+      match: '/subscriptionGroups',
+      body: {
+        data: [
+          { type: 'subscriptionGroups', id: 'group-1', attributes: { referenceName: 'Mintmark Pro' } },
+        ],
+        included: [
+          {
+            type: 'subscriptions',
+            id: 'sub-monthly',
+            attributes: {
+              name: 'Mintmark Pro Monthly',
+              productId: 'us.inotel.mintmark.pro.monthly',
+              state: 'READY_TO_SUBMIT',
+            },
+          },
+          {
+            type: 'subscriptions',
+            id: 'sub-yearly',
+            attributes: {
+              name: 'Mintmark Pro Yearly',
+              productId: 'us.inotel.mintmark.pro.yearly',
+              state: 'READY_TO_SUBMIT',
+            },
+          },
+        ],
+      },
+    },
   ];
 }
+
+/** One entry of a stub table, by its match string. */
+const answer = (table, match) => {
+  const row = table.find((entry) => entry.match === match);
+  expect(row, `the stub table has no ${match} answer`).not.toBeNull();
+  return row.body;
+};
 
 /** Run --verify-live in a checkout against the stand-in API, optionally after
  *  changing what Apple is said to hold. */
@@ -499,6 +569,72 @@ describe('the read-only comparison with App Store Connect', () => {
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain(
       "App Store Connect's en-US app information subtitle differs from store.json subtitle"
+    );
+  });
+
+  it('fails when a Pro product does not exist at Apple', () => {
+    const { root, store } = checkout();
+    const result = verifyLive(root, store, (table) => {
+      const group = answer(table, '/subscriptionGroups');
+      group.included = group.included.filter(
+        (row) => row.attributes.productId !== 'us.inotel.mintmark.pro.yearly'
+      );
+      return table;
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain('App Store Connect has no subscription us.inotel.mintmark.pro.yearly');
+  });
+
+  it('fails when a Pro product is not ready to submit', () => {
+    const { root, store } = checkout();
+    const result = verifyLive(root, store, (table) => {
+      const group = answer(table, '/subscriptionGroups');
+      group.included[0].attributes.state = 'MISSING_METADATA';
+      return table;
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain('subscription us.inotel.mintmark.pro.monthly is MISSING_METADATA');
+    expect(result.stderr).toContain('to be READY_TO_SUBMIT');
+  });
+
+  it("fails when a Pro product's display name is over 45 characters", () => {
+    const { root, store } = checkout();
+    const name = 'Mintmark Pro Yearly Coin Appraisal Subscription';
+    const result = verifyLive(root, store, (table) => {
+      const localizations = answer(table, '/subscriptions/sub-yearly/subscriptionLocalizations');
+      localizations.data[0].attributes.name = name;
+      return table;
+    });
+
+    expect(name.length).toBeGreaterThan(45);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `subscription us.inotel.mintmark.pro.yearly's en-US display name is ${name.length} ` +
+        'characters; App Store Connect allows 45'
+    );
+  });
+
+  it("fails when a Pro product's description is over 80 characters", () => {
+    const { root, store } = checkout();
+    const description =
+      '100 coin appraisals a day instead of 25. Everything else in the app stays free, forever.';
+    const result = verifyLive(root, store, (table) => {
+      const localizations = answer(table, '/subscriptions/sub-monthly/subscriptionLocalizations');
+      localizations.data[0].attributes.description = description;
+      return table;
+    });
+
+    expect(description.length).toBeGreaterThan(80);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `subscription us.inotel.mintmark.pro.monthly's en-US description is ${description.length} ` +
+        'characters; App Store Connect allows 80'
     );
   });
 
