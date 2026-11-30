@@ -10,12 +10,12 @@ The app record is **Mintmark Appraisal**, bundle id `us.inotel.mintmark`, SKU
 The block below is generated from [`store.json`](../store.json), which is the one
 record of what Apple holds. The version job reads its app id, version id and build
 from that file instead of carrying copies, and `mobile/scripts/store-state.mjs`
-checks this block against it — and the What's New copy below against
-`whatsNew` in the same file — so the listing cannot quietly disagree with the
-workflow. Change `store.json` first, then run `node mobile/scripts/store-state.mjs
---write` to regenerate the block. A scheduled read-only run of
-`.github/workflows/store-state.yml` asks Apple the same question once a day and
-fails when the answer has moved.
+checks this block against it — and the What's New and Description copies below
+against `whatsNew` and `description` in the same file — so the listing cannot
+quietly disagree with the workflow. Change `store.json` first, then run
+`node mobile/scripts/store-state.mjs --write` to regenerate the block. A
+scheduled read-only run of `.github/workflows/store-state.yml` asks Apple the same
+question once a day and fails when the answer has moved.
 
 <!-- store-state:begin — generated from store.json; edit that file, then run the store-state script with --write -->
 | What App Store Connect holds | Value |

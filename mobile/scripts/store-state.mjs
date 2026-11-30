@@ -5,9 +5,9 @@
  *
  * `store.json` at the repository root is the single source: the App Store
  * workflow reads its app id, version id and build instead of carrying copies;
- * the listing document carries a block generated from it; the What's New copy in
- * that listing is compared with store.json's; and the scheduled job reads the same
- * file and asks Apple whether it is still true.
+ * the listing document carries a block generated from it; the What's New and
+ * Description copies in that listing are compared with store.json's; and the
+ * scheduled job reads the same file and asks Apple whether it is still true.
  *
  *   node scripts/store-state.mjs                 # check the record and the listing block
  *   node scripts/store-state.mjs --write         # rewrite the listing block from store.json
@@ -133,8 +133,10 @@ function checkRecord() {
   if (store.notes !== undefined && typeof store.notes !== 'string') {
     problems.push('store.json "notes" must be a string');
   }
-  if (typeof store.whatsNew === 'string' && store.whatsNew.length > 4000) {
-    problems.push(`store.json whatsNew is ${store.whatsNew.length} characters; App Store Connect allows 4000`);
+  for (const key of ['whatsNew', 'description']) {
+    if (typeof store[key] === 'string' && store[key].length > 4000) {
+      problems.push(`store.json ${key} is ${store[key].length} characters; App Store Connect allows 4000`);
+    }
   }
   return problems;
 }
@@ -189,7 +191,7 @@ function checkListing() {
     } catch (err) {
       return [`${store.listingDoc} is not valid JSON: ${err.message}`];
     }
-    for (const key of ['version', 'whatsNew']) {
+    for (const key of ['version', 'whatsNew', 'description']) {
       if (listing[key] === undefined || store[key] === undefined) continue;
       if (String(listing[key]) !== String(store[key])) {
         problems.push(`${store.listingDoc} has ${key} "${listing[key]}"; store.json says "${store[key]}"`);
@@ -203,18 +205,19 @@ function checkListing() {
 
   if (store.listingBlock === false) return problems;
 
-  if (typeof store.whatsNew === 'string') {
-    const copy = listingWhatsNew(body);
+  for (const { key, name, heading } of COPY_FIELDS) {
+    if (typeof store[key] !== 'string') continue;
+    const copy = listingCopy(body, heading);
     if (copy === null) {
       problems.push(
-        `${store.listingDoc} has no fenced What's New block under a "## What's New" heading; ` +
+        `${store.listingDoc} has no fenced ${name} block under a "## ${name}" heading; ` +
           'the copy store.json holds is not in the listing'
       );
-    } else if (!sameCopy(copy, store.whatsNew)) {
+    } else if (!sameCopy(copy, store[key])) {
       problems.push(
-        `${store.listingDoc} What's New copy differs from store.json whatsNew ` +
-          `(${copy.trim().length} vs ${store.whatsNew.trim().length} characters); copy ` +
-          "store.json's wording into the block under \"## What's New\""
+        `${store.listingDoc} ${name} copy differs from store.json ${key} ` +
+          `(${copy.trim().length} vs ${store[key].trim().length} characters); copy ` +
+          `store.json's wording into the block under "## ${name}"`
       );
     }
   }
@@ -242,16 +245,23 @@ function scriptPath() {
   return fileURLToPath(import.meta.url).slice(ROOT.length + 1);
 }
 
-/** The copy inside the fenced block under the "What's New" heading, or null when
- *  the document carries none. That block is what a reader copies into App Store
- *  Connect and what `asc-version.mjs` writes from store.json, so the two have to
- *  hold the same words, not merely the same length. */
-function listingWhatsNew(body) {
-  const heading = body.match(/^##\s+What's New\b.*$/m);
+/** The copy fields the listing repeats for a reader, each compared with the same
+ *  key in store.json. What's New is written by `asc-version.mjs` and Description
+ *  is pasted into the app's metadata, so both have to hold store.json's words,
+ *  not merely its length. */
+const COPY_FIELDS = [
+  { key: 'whatsNew', name: "What's New", heading: /^##\s+What's New\b.*$/m },
+  { key: 'description', name: 'Description', heading: /^##\s+Description\b.*$/m },
+];
+
+/** The copy inside the fenced block under the given heading, or null when the
+ *  document carries none. */
+function listingCopy(body, headingPattern) {
+  const heading = body.match(headingPattern);
   if (!heading) return null;
   const rest = body.slice(heading.index + heading[0].length);
-  // Stay inside the What's New section: the document has other fenced blocks
-  // (the privacy policy, the review notes), and one of those is not this copy.
+  // Stay inside this section: the document has other fenced blocks (the privacy
+  // policy, the review notes), and one of those is not this copy.
   const next = rest.search(/^##\s+/m);
   const section = next < 0 ? rest : rest.slice(0, next);
   const open = section.indexOf('```');

@@ -1,11 +1,11 @@
-// What's New drift: mobile/scripts/store-state.mjs compares the copy under the
-// listing's "## What's New" heading with store.json's whatsNew, because that copy
-// is what a release writes onto App Store Connect and what a reader copies into
-// it. The script resolves the repository from its own location rather than the
-// working directory, so each case builds a throwaway checkout — the script, a
-// .git marker, a store record completed the way 1.2's will read once a build is
-// attached, and the real listing — and runs the script there. Nothing in the
-// checkout under test is touched.
+// Copy drift: mobile/scripts/store-state.mjs compares the copy under the listing's
+// "## What's New" and "## Description" headings with store.json's whatsNew and
+// description, because that copy is what a release writes onto App Store Connect
+// and what a reader copies into it. The script resolves the repository from its
+// own location rather than the working directory, so each case builds a throwaway
+// checkout — the script, a .git marker, a store record completed the way 1.2's
+// will read once a build is attached, and the real listing — and runs the script
+// there. Nothing in the checkout under test is touched.
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,14 +69,21 @@ function reword(copy) {
   return copy.replace(first, `${first[0] === 'Z' ? 'Y' : 'Z'}${first.slice(1)}`);
 }
 
-/** The fenced block that holds the listing's What's New copy. */
-function copyBounds(body) {
-  const heading = body.search(/^##\s+What's New\b/m);
-  expect(heading, "the listing has no \"## What's New\" heading").toBeGreaterThan(-1);
+/** The listing headings whose copy store.json holds, by store key. */
+const COPIES = {
+  whatsNew: { name: "What's New", pattern: /^##\s+What's New\b/m },
+  description: { name: 'Description', pattern: /^##\s+Description\b/m },
+};
+
+/** The fenced block that holds one copy the listing repeats. */
+function copyBounds(body, key) {
+  const { name, pattern } = COPIES[key];
+  const heading = body.search(pattern);
+  expect(heading, `the listing has no "## ${name}" heading`).toBeGreaterThan(-1);
   const open = body.indexOf('```', heading);
   const firstLine = body.indexOf('\n', open + 3);
   const close = body.indexOf('```', open + 3);
-  expect(close, 'the listing has no fenced What\'s New block').toBeGreaterThan(firstLine);
+  expect(close, `the listing has no fenced ${name} block`).toBeGreaterThan(firstLine);
   return { open, close };
 }
 
@@ -84,23 +91,36 @@ afterEach(() => {
   while (checkouts.length) rmSync(checkouts.pop(), { recursive: true, force: true });
 });
 
-describe("the listing's What's New copy", () => {
-  it('passes when it is the copy store.json holds', () => {
+/** Rewrite one copy block with the copy store.json holds, reworded: same words
+ *  except one letter, so the length the message prints does not change. */
+function rewordOne(root, store, key) {
+  const copy = store[key].trim();
+  const body = readListing(root);
+  const { open, close } = copyBounds(body, key);
+  const block = body.slice(open, close);
+  expect(block, `${COPIES[key].name} does not hold store.json's copy`).toContain(copy);
+  writeListing(root, body.slice(0, open) + block.replace(copy, reword(copy)) + body.slice(close));
+  return copy.length;
+}
+
+/** Delete the fenced block holding one copy, leaving the rest of the listing. */
+function dropOne(root, key) {
+  const body = readListing(root);
+  const { open, close } = copyBounds(body, key);
+  writeListing(root, body.slice(0, open) + body.slice(close + 3));
+}
+
+describe("the listing's copies of store.json", () => {
+  it('passes when each is the copy store.json holds', () => {
     const { root } = checkout();
     const result = run(root);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
   });
 
-  it('fails when it is reworded, even at the same length', () => {
+  it("fails when the What's New copy is reworded, even at the same length", () => {
     const { root, store } = checkout();
-    const copy = store.whatsNew.trim();
-    const body = readListing(root);
-    const { open, close } = copyBounds(body);
-    const block = body.slice(open, close);
-    expect(block, "the block does not hold store.json's copy").toContain(copy);
-    writeListing(root, body.slice(0, open) + block.replace(copy, reword(copy)) + body.slice(close));
-
+    const length = rewordOne(root, store, 'whatsNew');
     const result = run(root);
 
     // One failure only: the generated table still agrees, so what is left is the
@@ -108,20 +128,39 @@ describe("the listing's What's New copy", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain("What's New copy differs from store.json whatsNew");
-    const length = store.whatsNew.trim().length;
     expect(result.stderr).toContain(`${length} vs ${length} characters`);
+    expect(result.stderr).toContain('under "## What\'s New"');
   });
 
-  it('fails when the fenced block holding it is gone', () => {
-    const { root } = checkout();
-    const body = readListing(root);
-    const { open, close } = copyBounds(body);
-    writeListing(root, body.slice(0, open) + body.slice(close + 3));
+  it('fails when the description copy is reworded, even at the same length', () => {
+    const { root, store } = checkout();
+    const length = rewordOne(root, store, 'description');
+    const result = run(root);
 
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain('Description copy differs from store.json description');
+    expect(result.stderr).toContain(`${length} vs ${length} characters`);
+    expect(result.stderr).toContain('under "## Description"');
+  });
+
+  it("fails when the fenced What's New block is gone", () => {
+    const { root } = checkout();
+    dropOne(root, 'whatsNew');
     const result = run(root);
 
     expect(result.status).not.toBe(0);
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain("has no fenced What's New block");
+  });
+
+  it('fails when the fenced Description block is gone', () => {
+    const { root } = checkout();
+    dropOne(root, 'description');
+    const result = run(root);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain('has no fenced Description block');
   });
 });
