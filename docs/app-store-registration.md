@@ -78,12 +78,13 @@ these need a shell (Capacitor or SwiftUI) before a record means anything.
    `appId`: the job asks Apple for the app by the file's `bundleId`
    (`GET /v1/apps?filter[bundleId]=`) and reports it as `FOUND`, so the portal
    click that creates a record is the last step and no id has to be pasted back.
-   Both files are past that point — the plans report `UNCHANGED version: 1.0` and
-   `WOULD-UPDATE version copy: en-US localization — description, keywords,
-   promotionalText`, meaning a write run would replace the copy Apple holds with the
-   store file's. Add `-f diff_copy=true` to print that copy field by field — what
-   Apple holds now and what would replace it — before dropping `dry_run`; it writes
-   nothing. CourseMate's file is `coursemate/store.json` and runs the same way
+   Both files are past that point: a write run filled each `en-US` description,
+   keywords and promotional text — App Store Connect held none of the three, so
+   nothing was replaced — and a fresh plan now reports `UNCHANGED version copy: en-US
+   localization — 3 fields match store.json`. `-f diff_copy=true` prints the copy
+   field by field, what Apple holds and what would replace it, and writes nothing;
+   it is the check to run before any later write that would overwrite copy. CourseMate's
+   file is `coursemate/store.json` and runs the same way
    (`-f store=coursemate/store.json -f dry_run=true`); its record is named
    `COURSEMATE Buddy` and needs renaming on App Information, not a new record.
 5. Attach a build from TestFlight, set the 1024 icon (already drawn, below), answer
