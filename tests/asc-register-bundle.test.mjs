@@ -190,6 +190,48 @@ describe('reserving a bundle identifier', () => {
     expect(strict.status).toBe(1);
   });
 
+  it('treats a universal identifier as already reserved, and a macOS one as unusable', () => {
+    // The portal makes new App IDs UNIVERSAL unless asked otherwise; that signs an
+    // iOS build, so it is the wanted end state, not a mismatch.
+    const root = checkout();
+    writeFileSync(
+      statePath(root),
+      JSON.stringify({
+        seq: 1,
+        ids: [
+          {
+            id: 'bid-1',
+            type: 'bundleIds',
+            attributes: { identifier: 'tech.innotel.zapit', name: 'ZAPIT', platform: 'UNIVERSAL' },
+          },
+        ],
+      })
+    );
+    const run1 = run(root, '--bundle', 'tech.innotel.zapit');
+    expect(run1.status).toBe(0);
+    expect(run1.stdout).toContain('UNCHANGED');
+    expect(run1.stdout).toContain('covers iOS');
+    expect(requests(root)).toEqual(['GET /v1/bundleIds']);
+
+    const mac = checkout();
+    writeFileSync(
+      statePath(mac),
+      JSON.stringify({
+        seq: 1,
+        ids: [
+          {
+            id: 'bid-1',
+            type: 'bundleIds',
+            attributes: { identifier: 'tech.innotel.zapit', name: 'ZAPIT', platform: 'MAC_OS' },
+          },
+        ],
+      })
+    );
+    const strict = run(mac, '--bundle', 'tech.innotel.zapit', '--fail-on-refusal');
+    expect(strict.status).toBe(1);
+    expect(strict.stdout).toContain('MAC_OS');
+  });
+
   it('rejects an argument that is not a bundle identifier', () => {
     const root = checkout();
     const bad = run(root, '--bundle', 'not a bundle id');

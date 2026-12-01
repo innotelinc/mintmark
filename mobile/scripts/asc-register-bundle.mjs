@@ -133,17 +133,21 @@ const { read } = await existing();
 
 if (!read && failures.length) {
   // The lookup itself failed, so nothing can be concluded about the identifier.
-} else if (read && read.attributes?.platform && read.attributes.platform !== PLATFORM) {
+} else if (read && read.attributes?.platform === 'MAC_OS') {
   record(
     IDENTIFIER,
     'differs',
-    `the portal holds it for ${read.attributes.platform}, not ${PLATFORM}`
+    `the portal holds it for MAC_OS, so it cannot sign an iOS build; reserve a separate iOS identifier`
   );
 } else if (read) {
+  // The portal makes new identifiers UNIVERSAL unless asked otherwise, and a
+  // universal App ID signs an iOS build exactly like an IOS one.
+  const platform = read.attributes?.platform || PLATFORM;
   record(
     IDENTIFIER,
     'unchanged',
-    `${read.id} "${read.attributes?.name || '(no name)'}", ${read.attributes?.platform || PLATFORM}`
+    `${read.id} "${read.attributes?.name || '(no name)'}", ${platform}` +
+      (platform === 'UNIVERSAL' ? ' (universal, covers iOS)' : '')
   );
 } else if (DRY) {
   record(IDENTIFIER, 'would-create', `"${NAME}", ${PLATFORM}`);
