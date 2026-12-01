@@ -10,7 +10,7 @@ existing unless the run that created it does.
 | --- | --- | --- | --- | --- |
 | Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
 | ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL), copy in `zapit/store.json`; no app record — the one step it waits on |
-| CourseMate | `innotelinc/coursemate-ios` | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | none |
+| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | no app record; copy in `coursemate/store.json`, written rather than transcribed |
 | KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
 | TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
 | INNOTEL | no repository of its own | not chosen | `brand/app-icons/innotel` | none |
@@ -39,6 +39,19 @@ reserved this way and reads back as `9DXS5KG7U3 "ZAPIT", UNIVERSAL` — the port
 makes new App IDs universal, which signs an iOS build exactly like an iOS one.
 Only an app with an Xcode project is worth reserving, so nothing else has been.
 
+**One app had listing copy to transcribe, and the rest did not.** ZAPIT's
+`mobile/APP-STORE-LISTING.md` holds its listing and privacy answers, so
+`zapit/store.json` is that document, unrewritten. CourseMate appears to have a
+listing until you look: `coursemate-ios` carries `README.md`, `web/landing/index.html`
+and `docs/release.md`, and `innotelinc/coursemate` only `docs/stack.md` — no
+subtitle, keywords or description anywhere — so `coursemate/store.json` is
+written here from the app's own material (the landing page's headline and feature
+rows, README's frame and audio budgets, grading and review) and needs a read
+before it is pasted into App Store Connect. KAIRO, TELNO, ASTERISK and INNOTEL
+have no App Store copy at all, only web pages selling a web product, so no store
+file was invented for them. Mintmark's is the repository's own `store.json` at
+the root, and it is the only one with a generated listing block behind it.
+
 **Four of them have no iOS app to register.** `telno` and `asterisk-console` are
 web control planes with no Xcode project; KAIRO's console lives in
 `innotelinc/workflow` and has none either; there is no `innotel` app repository at
@@ -62,9 +75,17 @@ these need a shell (Capacitor or SwiftUI) before a record means anything.
    version and its copy without touching App Store Connect. A plan needs no
    `appId` — a store file for an app Apple holds no record for says so under
    `app` and still reports what it would create — and the write run refuses until
-   the record exists and its id is in the file.
+   the record exists and its id is in the file. CourseMate's file is
+   `coursemate/store.json`, and its plan runs the same way
+   (`-f store=coursemate/store.json -f dry_run=true`): it reports the version and
+   copy as `would-create` under a note that Apple holds no record for
+   `us.innotel.coursemate`.
 5. Attach a build from TestFlight, set the 1024 icon (already drawn, below), answer
    the privacy questions, write the App Review notes, and submit deliberately.
+   CourseMate's file is signed and uploaded by `innotelinc/coursemate`'s
+   `ios-release.yml`, where the App Store Connect key and `SIGNING_P12` live;
+   `coursemate-ios`'s own `release.yml` exits green without building when its
+   secrets are missing, so dispatch the server repository.
 
 ## The icons
 
