@@ -62,6 +62,7 @@ const state = {
     ],
   },
   groups: [],
+  groupLocs: {},
   subscriptions: {},
   subLocs: {},
   prices: {},
@@ -160,6 +161,18 @@ globalThis.fetch = async (url, init = {}) => {
       if (row) Object.assign(row.attributes, body.data.attributes);
     }
     return reply({ data: { id: parts[2] } });
+  }
+  if (parts[1] === 'subscriptionGroups' && parts[3] === 'subscriptionGroupLocalizations') {
+    return reply({ data: state.groupLocs[parts[2]] || [], links: {} });
+  }
+  if (u.pathname === '/v1/subscriptionGroupLocalizations' && method === 'POST') {
+    const groupId = body.data.relationships.subscriptionGroup.data.id;
+    const row = { id: nextId('gl'), type: 'subscriptionGroupLocalizations', attributes: { ...body.data.attributes } };
+    (state.groupLocs[groupId] = state.groupLocs[groupId] || []).push(row);
+    return reply({ data: row }, 201);
+  }
+  if (parts[1] === 'subscriptions' && parts[3] === 'relationships' && parts[4] === 'appStoreReviewScreenshot') {
+    return reply({ data: null });
   }
   if (parts[1] === 'subscriptions' && parts[3] === 'subscriptionAvailability') {
     const set = state.avail[parts[2]];
@@ -291,6 +304,7 @@ describe('creating the 1.2 records', () => {
       'POST /v1/appStoreVersions',
       'POST /v1/appStoreVersions/:id/appStoreVersionLocalizations',
       'POST /v1/subscriptionGroups',
+      'POST /v1/subscriptionGroupLocalizations',
       'POST /v1/subscriptions',
       'POST /v1/subscriptionAvailabilities',
       'POST /v1/subscriptionLocalizations',
@@ -309,6 +323,12 @@ describe('creating the 1.2 records', () => {
     // from the version Apple sells today, not invented.
     expect(account.versionLocs[version.id][0].attributes.supportUrl).toBe('https://mint.innotel.tech/support');
     expect(account.groups).toHaveLength(1);
+    // Without this every product in the group stays MISSING_METADATA.
+    expect(account.groupLocs[account.groups[0].id]).toHaveLength(1);
+    expect(account.groupLocs[account.groups[0].id][0].attributes).toEqual({
+      locale: 'en-US',
+      name: 'Mintmark Pro',
+    });
 
     const products = Object.values(account.subscriptions).flat();
     expect(products.map((row) => row.attributes.productId).sort()).toEqual([

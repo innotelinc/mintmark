@@ -22,9 +22,14 @@
  * because fixing that is a decision (a reworded listing, a different price) and
  * not something this script should make on its own.
  *
+ * A subscription also has to have a localized subscription group and a review
+ * screenshot, or Apple keeps it in MISSING_METADATA however complete its own name,
+ * price and availability are. The group's display name is written here (the
+ * resource is deprecated, so a refusal is reported as the UI step it costs); the
+ * screenshot is only reported, because it has to be captured from a sandbox
+ * account that owns the product.
+ *
  * What it deliberately leaves to App Store Connect:
- *   - the group's localized display name: the subscription group localization
- *     resource is deprecated in the API, so the UI sets it;
  *   - the review screenshot each product needs;
  *   - the app's privacy answers and the App Review notes;
  *   - submitting the version. asc-version.mjs attaches a build and writes What's
@@ -483,6 +488,91 @@ if (group) {
   record('subscriptions', 'group', 'created', `${group.id} "${GROUP_REFERENCE}"`);
 }
 
+/**
+ * The group needs a localized display name of its own, and it is the usual reason a
+ * subscription sits in MISSING_METADATA while its own name, price and availability
+ * all look complete: Apple's accepted answer on the developer forums is that every
+ * subscription in a group without a localization stays there. The resource is
+ * deprecated, so a refusal is reported as the one UI step it costs.
+ */
+async function ensureGroupLocalization(groupId, dry) {
+  if (!groupId) {
+    record('subscriptions', 'group localization', 'would-create', `${LOCALE} "${GROUP_REFERENCE}"`);
+    return;
+  }
+  const localizations = await getAll(
+    `/v1/subscriptionGroups/${groupId}/subscriptionGroupLocalizations` +
+      '?fields[subscriptionGroupLocalizations]=locale,name&limit=20'
+  );
+  const existing = localizations.find((row) => row.attributes?.locale === LOCALE) || null;
+  if (existing && sameCopy(existing.attributes?.name, GROUP_REFERENCE)) {
+    record('subscriptions', 'group localization', 'unchanged', `${LOCALE} "${GROUP_REFERENCE}"`);
+    return;
+  }
+  if (dry) {
+    record(
+      'subscriptions',
+      'group localization',
+      existing ? 'would-update' : 'would-create',
+      `${LOCALE} "${GROUP_REFERENCE}"`
+    );
+    return;
+  }
+  const written = existing
+    ? await callSafe(`/v1/subscriptionGroupLocalizations/${existing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          data: { type: 'subscriptionGroupLocalizations', id: existing.id, attributes: { name: GROUP_REFERENCE } },
+        }),
+      })
+    : await callSafe('/v1/subscriptionGroupLocalizations', {
+        method: 'POST',
+        body: JSON.stringify({
+          data: {
+            type: 'subscriptionGroupLocalizations',
+            attributes: { locale: LOCALE, name: GROUP_REFERENCE },
+            relationships: { subscriptionGroup: { data: { type: 'subscriptionGroups', id: groupId } } },
+          },
+        }),
+      });
+  if (!written.ok) {
+    record(
+      'subscriptions',
+      'group localization',
+      'differs',
+      `Apple refused the write (${written.status}); add a ${LOCALE} display name to the group in ` +
+        'App Store Connect and rerun — every subscription in an unlocalized group stays MISSING_METADATA'
+    );
+    return;
+  }
+  record(
+    'subscriptions',
+    'group localization',
+    existing ? 'updated' : 'created',
+    `${LOCALE} "${GROUP_REFERENCE}"`
+  );
+}
+
+/**
+ * App Review needs a screenshot of the product in use before a subscription can be
+ * submitted, and a missing one is the other reason for MISSING_METADATA. It cannot
+ * be made here — the capture has to come from a sandbox account that owns the
+ * product — so this only says whether one is held.
+ */
+async function reportReviewScreenshot(subscriptionId, label) {
+  const held = await callSafe(`/v1/subscriptions/${subscriptionId}/relationships/appStoreReviewScreenshot`);
+  if (!held.ok) {
+    record('review screenshot', label, 'note', `Apple answered ${held.status} reading it`);
+    return;
+  }
+  record(
+    'review screenshot',
+    label,
+    held.body?.data ? 'unchanged' : 'note',
+    held.body?.data ? 'held' : 'missing — App Review needs a paywall capture, uploaded on the Subscription page'
+  );
+}
+
 /** Availability is its own record, not a field on the subscription — a create
  *  that sends availableInAllTerritories is refused with
  *  ENTITY_ERROR.ATTRIBUTE.UNKNOWN — and a product with no availability cannot be
@@ -544,6 +634,8 @@ async function ensureAvailability(subscriptionId, label) {
   }
   record('subscription availability', label, 'created', `${territories.length} territories`);
 }
+
+await ensureGroupLocalization(group?.id || null, DRY);
 
 for (const product of products) {
   const label = product.productId;
@@ -611,6 +703,7 @@ for (const product of products) {
   }
 
   await ensureAvailability(existing.id, label);
+  await reportReviewScreenshot(existing.id, label);
 
   // The localized name and description are what the paywall and the product page
   // show, and Apple refuses a submission without them for every locale.
