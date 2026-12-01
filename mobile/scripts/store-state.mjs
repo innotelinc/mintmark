@@ -16,6 +16,9 @@
  *   node scripts/store-state.mjs --github-env    # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
  *   node scripts/store-state.mjs --handoff       # print the copy each App Store Connect field needs
  *
+ * The record check also holds the Pro subscriptions' copy to Apple's 45 and 80
+ * characters, so copy the hand-off prints is copy Apple will take.
+ *
  * `--verify-live` compares what Apple holds with store.json, field by field: the
  * version, its state, the attached build and the version id; the copy — the
  * description, promotional text, What's New and keywords on the version's
@@ -160,6 +163,25 @@ function checkRecord() {
       'store.json keywords hold whitespace; App Store Connect wants them comma ' +
         'separated with no spaces'
     );
+  }
+  // The same limits apply to the Pro subscriptions' copy, which --handoff prints
+  // for a paste: copy Apple will not take has to fail here, before the paste, and
+  // not at the last step of a submission.
+  if (store.subscriptions !== undefined && !Array.isArray(store.subscriptions)) {
+    problems.push('store.json "subscriptions" must be an array of product copy');
+  } else {
+    for (const [i, product] of (store.subscriptions || []).entries()) {
+      const id = product?.productId || `subscriptions[${i}]`;
+      for (const [key, max] of Object.entries(SUBSCRIPTION_LIMITS)) {
+        const copy = product?.[key];
+        if (typeof copy === 'string' && copy.length > max) {
+          problems.push(
+            `store.json's ${id} ${key} is ${copy.length} characters; ` +
+              `App Store Connect allows ${max}`
+          );
+        }
+      }
+    }
   }
   return problems;
 }

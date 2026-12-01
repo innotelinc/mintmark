@@ -142,6 +142,21 @@ function syncWhatsNewRow(root, copy) {
   writeListing(root, body.replace(row[0], `| What's New | ${copy.length} characters |`));
 }
 
+/** A passing checkout whose store.json carries a replacement for one piece of a
+ *  Pro product's copy. Nothing in the listing repeats it, so the only check that
+ *  can fail is the record's own limit on that field. */
+function checkoutWithSubscription(productId, key, make) {
+  const { root } = checkout();
+  const path = join(root, 'store.json');
+  const store = JSON.parse(readFileSync(path, 'utf8'));
+  const product = store.subscriptions.find((row) => row.productId === productId);
+  const original = product[key];
+  const copy = typeof make === 'function' ? make(original) : make;
+  product[key] = copy;
+  writeFileSync(path, `${JSON.stringify(store, null, 2)}\n`);
+  return { root, copy };
+}
+
 /** Delete the fenced block holding one copy, leaving the rest of the listing. */
 function dropOne(root, key) {
   const body = readListing(root);
@@ -316,6 +331,40 @@ describe("the listing's copies of store.json", () => {
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain(
       `store.json whatsNew is ${copy.length} characters; App Store Connect allows 4000`
+    );
+  });
+
+  it("fails when a Pro display name is over App Store Connect's 45 characters", () => {
+    const { root, copy } = checkoutWithSubscription(
+      'us.inotel.mintmark.pro.monthly',
+      'displayName',
+      (name) => `${name} for collectors who appraise every day`
+    );
+    const result = run(root);
+
+    expect(copy.length).toBeGreaterThan(45);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json's us.inotel.mintmark.pro.monthly displayName is ${copy.length} ` +
+        'characters; App Store Connect allows 45'
+    );
+  });
+
+  it("fails when a Pro description is over App Store Connect's 80 characters", () => {
+    const { root, copy } = checkoutWithSubscription(
+      'us.inotel.mintmark.pro.yearly',
+      'description',
+      (description) => `${description} Cancel any time in Settings.`
+    );
+    const result = run(root);
+
+    expect(copy.length).toBeGreaterThan(80);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      `store.json's us.inotel.mintmark.pro.yearly description is ${copy.length} ` +
+        'characters; App Store Connect allows 80'
     );
   });
 
@@ -619,6 +668,26 @@ describe('the read-only comparison with App Store Connect', () => {
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain('subscription us.inotel.mintmark.pro.monthly is MISSING_METADATA');
     expect(result.stderr).toContain('to be READY_TO_SUBMIT');
+  });
+
+  it('fails when Apple holds a Pro product store.json does not record', () => {
+    const { root, store } = checkout();
+    // Apple still holds both products and their copy; store.json has lost the
+    // yearly entry, so there is no wording to compare Apple's against.
+    const path = join(root, 'store.json');
+    const onDisk = JSON.parse(readFileSync(path, 'utf8'));
+    onDisk.subscriptions = onDisk.subscriptions.filter(
+      (row) => row.productId !== 'us.inotel.mintmark.pro.yearly'
+    );
+    writeFileSync(path, `${JSON.stringify(onDisk, null, 2)}\n`);
+
+    const result = verifyLive(root, store);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.match(/::error::/g)).toHaveLength(1);
+    expect(result.stderr).toContain(
+      "store.json's subscriptions has no us.inotel.mintmark.pro.yearly"
+    );
   });
 
   it("fails when a Pro product's display name is reworded, even at the same length", () => {
