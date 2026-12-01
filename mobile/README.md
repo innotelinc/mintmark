@@ -40,11 +40,29 @@ another one.
    Copy the **Issuer ID** from above the table, note the **Key ID** in the row,
    and click **Download API Key** — it cannot be downloaded twice.
 3. **Team ID.** Apple Developer → Membership → Team ID (10 characters).
+4. **The distribution certificate.** Do not make a new one in the portal. Apple
+   caps how many a team may hold, and signing with automatic signing on a fresh
+   runner used to mint one per archive until 1.2's first build failed with
+   "Choose a certificate to revoke". The workflow imports the estate's existing
+   Apple Distribution identity instead — the same `.p12` sage signs with, held as
+   a base64 secret. GitHub never shows a stored secret, so it cannot be copied by
+   hand; set it from your copy of the file, or run sage's copy workflow (this
+   repository's `scripts/apple-secrets-copy.yml` is the source of it).
 
-That is all the Apple setup: the API key signs the archive and the upload. Xcode
-generates the distribution certificate and the App Store profile on the runner
-from the key, so there is no certificate to export, password to remember, or
-`.p12` to carry between repositories.
+That is all the Apple setup. The API key drives the portal and the upload; the
+imported certificate signs the archive, so no run mints a certificate and the
+team's cap stays where it is.
+
+**The certificate cap.** An archive that signs with automatic signing and no
+private key in its keychain mints a fresh certificate on every run, and App
+Store Connect caps how many certificates a team may hold — at the cap the
+archive fails with "Choose a certificate to revoke". That is why step 4 imports
+the estate's `.p12` instead of letting the portal supply one. If the cap is ever
+reached, `innotelinc/sage`'s **iOS certificate cleanup** workflow
+(`ios-cert-cleanup.yml`) frees the slots: it keeps the newest certificate of
+each type and revokes the rest, daily on its 06:17 UTC schedule. Reaching the
+cap once cost 1.2's first archive a failed run and 15 stale development
+certificates revoked before build 16 would sign.
 
 ### 2. Add the secrets and the API origin to the repository
 
@@ -55,6 +73,13 @@ gh secret set APPLE_TEAM_ID     --body "TEAMID"
 gh secret set ASC_KEY_ID        --body "KEYID"
 gh secret set ASC_ISSUER_ID     --body "ISSUER-UUID"
 gh secret set ASC_PRIVATE_KEY   < AuthKey_XXXXXXXXXX.p8
+
+# The estate's Apple Distribution identity, base64-encoded, and its password.
+# macOS: base64 -i distribution.p12 -o distribution.p12.b64
+base64 distribution.p12 > distribution.p12.b64
+gh secret set IOS_DIST_P12          < distribution.p12.b64
+gh secret set IOS_DIST_P12_PASSWORD --body "P12-PASSWORD"
+rm distribution.p12.b64
 
 gh variable set MINTMARK_API_URL --body "https://mint.innotel.tech"
 ```
@@ -98,9 +123,11 @@ days.
 ### What the workflow does
 
 `expo prebuild` writes `ios/` from `app.json` (bundle id, permissions, icon),
-`pod install` resolves the native modules, `xcodebuild archive` signs through the
-API key (automatic signing: the portal hands back a distribution certificate and
-profile, which the run reuses next time), `-exportArchive` produces the `.ipa`,
+`pod install` resolves the native modules, and `xcodebuild archive` signs with
+the imported Apple Distribution certificate, asking the portal only for an App
+Store profile (profiles are not capped; certificates are, so nothing is minted).
+Both the archive and the exported `.ipa` are checked to be distribution signed,
+then `-exportArchive` produces the `.ipa`,
 and `altool --upload-app` uploads it. The key is checked to parse as an EC
 private key before the build starts, and the finished bundle is checked for the
 icon, the JS bundle, the camera permission, the baked API origin and an **Apple

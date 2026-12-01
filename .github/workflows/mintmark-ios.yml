@@ -4,19 +4,23 @@ name: Mintmark iOS TestFlight
 # the build runs on a GitHub macOS runner and uploads itself. The app is the
 # native Expo client in mobile/.
 #
-# Signing needs four secrets and no certificate file:
+# Signing needs six secrets:
 #   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY
+#   IOS_DIST_P12, IOS_DIST_P12_PASSWORD
 #
-# The App Store Connect API key *is* the signing credential. With
-# CODE_SIGN_STYLE=Automatic and -allowProvisioningUpdates, xcodebuild asks the
-# developer portal for a distribution certificate and an App Store profile,
-# creating them on the first run and reusing them after that. The private key for
-# that certificate is generated on the runner and never leaves it, so nothing has
-# to be exported as a .p12 or carried between repositories.
+# The App Store Connect API key drives the portal and the upload. The certificate
+# it signs with is the estate's Apple Distribution identity -- the same one sage
+# signs with, kept as a base64 .p12 and imported into a throwaway keychain below.
+# Signing with a certificate that already exists is the whole point: a fresh
+# runner has no private key for one, so CODE_SIGN_STYLE=Automatic used to make
+# the portal mint a new certificate on every archive. That is what filled the
+# team's cap and failed 1.2's first build with "Choose a certificate to revoke"
+# (15 stale development certificates had to be revoked before build 16 would
+# archive). A profile is not capped, so the run still asks Apple for an App Store
+# profile and gets one; it just stops asking for a certificate.
 #
-# The certificate cap only bites if a run mints a fresh certificate every time;
-# innotelinc/sage's ios-cert-cleanup.yml exists to revoke the leftovers if that
-# ever starts happening.
+# If this ever fails on certificate creation again, the escape hatch is sage's
+# ios-testflight.yml: CODE_SIGN_STYLE=Manual with the profile pinned per target.
 #
 # Repository variable:
 #   MINTMARK_API_URL  the live Worker origin, https://mint.innotel.tech (the compose
@@ -116,7 +120,39 @@ jobs:
             exit 1
           fi
           echo "key $ASC_KEY_ID for team $APPLE_TEAM_ID is installed and parses as an EC private key"
-          echo "xcodebuild will ask the portal for a distribution certificate and profile"
+
+      # Signing identity, not a new certificate. Importing the estate's existing
+      # .p12 is what keeps every run on the same distribution certificate; the
+      # keychain is temporary and the decoded file is deleted here.
+      - name: Import the distribution certificate
+        env:
+          IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IOS_DIST_P12:-}" ] || [ -z "${IOS_DIST_P12_PASSWORD:-}" ]; then
+            echo "::error::IOS_DIST_P12 and IOS_DIST_P12_PASSWORD are both needed; signing without them mints a certificate Apple may refuse"
+            exit 1
+          fi
+          KEYCHAIN="$RUNNER_TEMP/mintmark-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$IOS_DIST_P12" | base64 -D > "$RUNNER_TEMP/distribution.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/distribution.p12" -k "$KEYCHAIN" -P "$IOS_DIST_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/distribution.p12"
+          echo "=== signing identities available to this run:"
+          security find-identity -v -p codesigning "$KEYCHAIN" | tee "$RUNNER_TEMP/identities.txt"
+          # A wrong or password-protected-wrong .p12 imports nothing useful, and
+          # the archive would then mint a certificate instead of failing here.
+          grep -q 'Apple Distribution' "$RUNNER_TEMP/identities.txt" || {
+            echo "::error::the imported .p12 carries no Apple Distribution identity; check IOS_DIST_P12 is base64 of the distribution .p12 and IOS_DIST_P12_PASSWORD opens it"
+            exit 1
+          }
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -207,6 +243,7 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             MARKETING_VERSION="$IOS_MARKETING_VERSION" \
             ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
@@ -224,12 +261,12 @@ jobs:
           echo "compiled app icon resources: $ICONS"
           test "$ICONS" -ge 1 || { echo "::error::no AppIcon resources were compiled into the app"; exit 1; }
           test -f "$APP/Assets.car"
-          # An archive is signed by whatever identity the portal hands back — in
-          # practice an Apple Development one — and -exportArchive re-signs it for
-          # distribution. So this checks that a signature exists at all; the
-          # distribution assertion belongs on the exported .ipa.
-          codesign -dv --verbose=2 "$APP" 2>&1 | grep -q '^Authority=' || {
-            echo "::error::the archived app carries no code signature"
+          # The archive is signed with the imported Apple Distribution identity, so
+          # this asserts that identity rather than merely that a signature exists: an
+          # archive that fell back to a development certificate is how a run starts
+          # minting one per build, which is what filled the team's cap.
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -qE '^Authority=(Apple Distribution|iPhone Distribution)' || {
+            echo "::error::the archived app is not signed by a distribution identity; the run minted or fell back to a development certificate"
             codesign -dv --verbose=2 "$APP" 2>&1 | head -12
             exit 1
           }
@@ -274,6 +311,8 @@ jobs:
             <string>export</string>
             <key>signingStyle</key>
             <string>automatic</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
             <key>teamID</key>
             <string>${APPLE_TEAM_ID}</string>
             <key>uploadSymbols</key>
