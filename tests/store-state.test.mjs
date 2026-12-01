@@ -426,9 +426,15 @@ describe('the App Store Connect hand-off', () => {
 
   it('still prints the copy before the version record exists', () => {
     // The paste happens before App Store Connect has a version or a build, so the
-    // report cannot require the fields that only exist afterwards.
-    const result = run(ROOT, '--handoff');
-    const store = JSON.parse(readFileSync(join(ROOT, 'store.json'), 'utf8'));
+    // report cannot require the fields that only exist afterwards. The 1.2 record
+    // carries them now, so the case takes them back out of a throwaway checkout.
+    const { root } = checkout();
+    const path = join(root, 'store.json');
+    const store = JSON.parse(readFileSync(path, 'utf8'));
+    for (const key of ['versionId', 'build', 'state', 'releasedAt']) delete store[key];
+    writeFileSync(path, `${JSON.stringify(store, null, 2)}\n`);
+
+    const result = run(root, '--handoff');
 
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('not recorded yet');

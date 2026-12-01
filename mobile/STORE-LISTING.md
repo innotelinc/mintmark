@@ -22,12 +22,12 @@ question once a day and fails when the answer has moved.
 | What App Store Connect holds | Value |
 | --- | --- |
 | App | `Mintmark Appraisal` — app id `6834939837`, bundle `us.inotel.mintmark` |
-| Version | `1.1` |
-| Build | `14` |
-| State | `READY_FOR_SALE` |
-| Version id | `d405a608-72fb-4808-ac33-84b9a6b41fd8` |
-| Released | 2026-11-22T17:08:26Z |
-| What's New | 443 characters |
+| Version | `1.2` |
+| Build | `16` |
+| State | `PREPARE_FOR_SUBMISSION` |
+| Version id | `55246d4a-5ea9-4138-b96d-e08e387687a8` |
+| Released | not recorded |
+| What's New | 430 characters |
 <!-- store-state:end -->
 
 Already pushed into App Store Connect through the API, and readable back from it:

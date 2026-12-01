@@ -9,11 +9,11 @@ export const TAGLINE = 'Photograph a coin. Learn what collectors would pay.'
  * The release this build is for: 1.2, which puts Mintmark Pro on sale beside the
  * free app. 1.0 shipped as build 8 and 1.1 as build 14; bump both fields together
  * when a build ships, and keep mobile/app.json in step. The build number is the
- * one the iOS job stamps from its GitHub run number, so 15 is the next one after
- * 1.1 and is confirmed — or corrected — by that run's CFBundleVersion.
+ * one the iOS job stamps from its GitHub run number, so 16 is the one the 1.2
+ * TestFlight run stamped (CURRENT_PROJECT_VERSION=16), and both record it.
  */
 export const APP_VERSION = '1.2.0'
-export const APP_BUILD = '15'
+export const APP_BUILD = '16'
 /** The live store listing, so the app and the site point at one place. */
 export const APP_STORE_URL = 'https://apps.apple.com/us/app/mintmark-appraisal/id6834939837'
 
