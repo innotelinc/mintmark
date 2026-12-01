@@ -1,0 +1,67 @@
+# Registering the estate's apps in App Store Connect
+
+What exists today, what is blocked, and what only an Account Holder can do. This
+is a status page, not a claim: no App Store Connect record is described here as
+existing unless the run that created it does.
+
+## Where each app stands
+
+| App | Repository | Bundle id | Icon | App Store Connect record |
+| --- | --- | --- | --- | --- |
+| Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
+| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | none |
+| CourseMate | `innotelinc/coursemate-ios` | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | none |
+| KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
+| TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
+| INNOTEL | no repository of its own | not chosen | `brand/app-icons/innotel` | none |
+| ASTERISK | `innotelinc/asterisk-console` | not chosen | `brand/app-icons/asterisk` | none |
+
+## What cannot be done from here
+
+**An app record cannot be created through the API.** `POST /v1/apps` does not
+exist, and Apple's documentation is explicit that the first record for a bundle id
+is made in App Store Connect by a user with the Admin or Account Holder role. No
+amount of key or workflow changes that. Every row above with "none" is waiting on
+that one UI step, done once per app by whoever holds the account.
+
+**The bundle id itself can be registered.** `POST /v1/bundleIds` with
+`platform: IOS` is a real endpoint, so the identifier can be reserved by the same
+key `.github/workflows/asc-create-release.yml` already uses — that is the one part
+of registration a workflow could do, and it is worth doing only for an app that
+has an Xcode project to sign.
+
+**Four of them have no iOS app to register.** `telno` and `asterisk-console` are
+web control planes with no Xcode project; KAIRO's console lives in
+`innotelinc/workflow` and has none either; there is no `innotel` app repository at
+all. An App Store record needs a bundle id an archive can be uploaded against, so
+these need a shell (Capacitor or SwiftUI) before a record means anything.
+
+## The steps, once per app
+
+1. Register the bundle id — in the developer portal, or with `POST /v1/bundleIds`
+   for an app that already has a project.
+2. Create the app record in App Store Connect: name, primary language, bundle id,
+   SKU. Account Holder or Admin only.
+3. Fill the app information page: subtitle, category, content rights, privacy
+   policy URL.
+4. Add the version and paste its copy. `mobile/scripts/asc-create-release.mjs
+   --store <app>/store.json` does this from a store file, and creates the version,
+   its `en-US` localization and, when the file has a `subscriptions` array, the
+   products with their copy, price and availability.
+5. Attach a build from TestFlight, set the 1024 icon (already drawn, below), answer
+   the privacy questions, write the App Review notes, and submit deliberately.
+
+## The icons
+
+One generator draws all of them, with no image dependency:
+
+```sh
+node scripts/make-product-icons.mjs                     # brand/app-icons/<app>/icon-1024.png
+node scripts/make-product-icons.mjs --render zapit 40 p # one size of one app, for a catalog
+```
+
+Each is 1024×1024, 8-bit RGB, no alpha, which is what App Store Connect requires.
+Every app's glyph and palette comes from what that app does — a bolt that zaps and
+leaves nothing, a dial with an attendance tick, a desk phone with its voice going
+out, the estate mesh, the PBX star, a cap with a tassel — rather than one shared
+mark.

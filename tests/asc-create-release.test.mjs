@@ -363,6 +363,54 @@ describe('creating the 1.2 records', () => {
     expect(held(root)).toEqual(after);
   });
 
+  it('--store creates an app with no products, and no group at all', () => {
+    // One script, every app: a store file with no subscriptions array is an app
+    // that sells nothing, so the run makes a version and its copy and stops.
+    const root = checkout();
+    mkdirSync(join(root, 'zapit'), { recursive: true });
+    writeFileSync(
+      join(root, 'zapit/store.json'),
+      JSON.stringify(
+        {
+          app: 'ZAPIT',
+          appId: '0000000001',
+          bundleId: 'us.inotel.zapit',
+          platform: 'IOS',
+          version: '1.0',
+          whatsNew: 'First release.',
+          description: 'Send a file to the phone next to you.',
+          keywords: 'transfer,file,webrtc',
+          promotionalText: 'Nothing leaves the two devices.',
+        },
+        null,
+        2
+      )
+    );
+
+    const run1 = run(root, '--store', 'zapit/store.json');
+    expect(run1.stderr).toBe('');
+    expect(run1.status).toBe(0);
+
+    const writes = requests(root)
+      .filter((line) => !line.startsWith('GET '))
+      .map((line) => line.replace(/\/(?:vl|sl|v|g|s|sp|pp)-\d+/g, '/:id'));
+    expect(writes).toEqual([
+      'POST /v1/appStoreVersions',
+      'POST /v1/appStoreVersions/:id/appStoreVersionLocalizations',
+    ]);
+    // Nothing looked for a product or a group either.
+    expect(requests(root).some((line) => line.includes('subscription'))).toBe(false);
+    expect(run1.stdout).toContain('the store file records none');
+
+    const account = held(root);
+    expect(account.groups).toEqual([]);
+    expect(account.versions.map((row) => row.attributes.versionString)).toEqual(['1.1', '1.0']);
+
+    // And a rerun is still reads only.
+    expect(run(root, '--store', 'zapit/store.json').status).toBe(0);
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
+  });
+
   it('a plan reports what it would create and writes nothing', () => {
     const root = checkout();
     const plan = run(root, '--plan');

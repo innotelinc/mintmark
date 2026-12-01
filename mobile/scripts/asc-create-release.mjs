@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 /**
  * asc-create-release.mjs — creates the App Store Connect records a release needs,
- * and only those: the version record with its store.json copy, and the two
- * Mintmark Pro subscriptions with theirs. It never submits anything for review,
+ * and only those: the version record with its store copy, and, when the app sells
+ * subscriptions, the products with theirs. It never submits anything for review,
  * never deletes a record, and never replaces a price Apple already holds.
  *
  *   node scripts/asc-create-release.mjs               # create what is missing
  *   node scripts/asc-create-release.mjs --plan        # say what it would do, write nothing
  *   node scripts/asc-create-release.mjs --summary f   # append the report to a step summary
+ *   node scripts/asc-create-release.mjs --store ../zapit/store.json
+ *
+ * `--store` points it at another app's store file, so one script serves the whole
+ * estate instead of one copy per app: the file names the app, its version and its
+ * copy, and an app with no `subscriptions` array simply has no products to make.
  *
  * Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (the same key the
  * TestFlight and store-state jobs use), and optionally VERSION_STRING to act on a
- * version other than store.json's.
+ * version other than the store file's.
  *
  * Idempotent by construction: every record is looked up before it is created, a
  * record that already holds the wanted values is reported unchanged, and a rerun
@@ -38,7 +43,7 @@
 
 import { createPrivateKey, sign } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const API = 'https://api.appstoreconnect.apple.com';
@@ -48,6 +53,7 @@ const argv = process.argv.slice(2);
 const DRY = argv.includes('--plan');
 const summaryAt = argv.indexOf('--summary');
 const SUMMARY = summaryAt >= 0 ? argv[summaryAt + 1] : null;
+const storeAt = argv.indexOf('--store');
 
 /** Walk up to the checkout root, so the script works from any working directory. */
 function repoRoot() {
@@ -61,7 +67,13 @@ function repoRoot() {
 }
 
 const ROOT = repoRoot();
-const STORE = JSON.parse(readFileSync(join(ROOT, 'store.json'), 'utf8'));
+// Another app's store file, so this one script can serve every app in the estate.
+const STORE_PATH = storeAt >= 0 ? resolve(ROOT, argv[storeAt + 1]) : join(ROOT, 'store.json');
+if (!existsSync(STORE_PATH)) die(`${STORE_PATH} does not exist`);
+const STORE = JSON.parse(readFileSync(STORE_PATH, 'utf8'));
+/** True when this is the app this repository builds: only then does its shared
+ *  config describe the products the store file should record. */
+const OWN_STORE = STORE_PATH === join(ROOT, 'store.json');
 
 const keyId = (process.env.ASC_KEY_ID || '').trim();
 const issuer = (process.env.ASC_ISSUER_ID || '').trim();
@@ -80,8 +92,8 @@ const VERSION = (process.env.VERSION_STRING || '').trim() || String(STORE.versio
 const LOCALE = 'en-US';
 const PLATFORM = 'IOS';
 
-if (!APP) die('store.json has no appId, so there is no app to create records under');
-if (!VERSION) die('store.json has no version, and VERSION_STRING was not given');
+if (!APP) die('the store file has no appId, so there is no app to create records under');
+if (!VERSION) die('the store file has no version, and VERSION_STRING was not given');
 
 /** App Store Connect's limits for a subscription's localized copy. */
 const SUBSCRIPTION_LIMITS = { displayName: 45, description: 55 };
@@ -106,7 +118,9 @@ const TERMS = {
   },
 };
 
-const GROUP_REFERENCE = 'Mintmark Pro';
+/** The group's internal reference name. A store file can name it; otherwise it is
+ *  the app's own name, which is how the estate's groups are named. */
+const GROUP_REFERENCE = String(STORE.subscriptionGroup || '').trim() || `${String(STORE.app || 'Subscriptions').trim()} Pro`;
 
 /** The states a version can still be edited in. Outside these, Apple holds the
  *  record and a copy write is refused, so the run reports the difference instead
@@ -324,7 +338,7 @@ if (!versionId) {
         `${LOCALE} localization`,
         'differs',
         'App Store Connect requires a support URL on a new localization and neither a live ' +
-          'version nor store.json carries one; set it on the Version page and rerun'
+          'version nor the store file carries one; set it on the Version page and rerun'
       );
     } else if (DRY) {
       record(
@@ -399,15 +413,22 @@ function configuredProductIds() {
 const recorded = Array.isArray(STORE.subscriptions) ? STORE.subscriptions : [];
 const configured = configuredProductIds();
 
-if (!recorded.length) die('store.json records no subscriptions, so there is no copy to create them with');
+if (!recorded.length) {
+  record('subscriptions', 'products', 'note', 'the store file records none, so there is nothing to create');
+}
 for (const row of recorded) {
-  if (!TERMS[row.productId]) {
-    die(
-      `store.json records ${row.productId}, which docs/premium.md has no duration or price for; ` +
-        'add it to that table and to TERMS in this script before creating it'
-    );
+  // The store file may carry the terms itself, for an app whose price is not in
+  // docs/premium.md; Mintmark's come from TERMS, which that table decided.
+  const terms = { ...TERMS[row.productId], ...row };
+  for (const field of ['referenceName', 'period', 'groupLevel', 'usPrice']) {
+    if (terms[field] === undefined || terms[field] === '') {
+      die(
+        `${row.productId} has no ${field}; docs/premium.md has no row for it either, so add ` +
+          `one and TERMS in this script, or put "${field}" in the store file's subscription`
+      );
+    }
   }
-  if (!configured.includes(row.productId)) {
+  if (OWN_STORE && configured.length && !configured.includes(row.productId)) {
     die(
       `store.json records ${row.productId} but src/shared/config.ts declares no such product; ` +
         'the app would never ask for it'
@@ -428,13 +449,13 @@ for (const row of recorded) {
     );
   }
 }
-for (const id of configured) {
+for (const id of OWN_STORE ? configured : []) {
   if (!recorded.some((row) => row.productId === id)) {
-    die(`src/shared/config.ts declares ${id} but store.json records no copy for it`);
+    die(`src/shared/config.ts declares ${id} but the store file records no copy for it`);
   }
 }
 
-const products = recorded.map((row) => ({ ...row, ...TERMS[row.productId] }));
+const products = recorded.map((row) => ({ ...TERMS[row.productId], ...row }));
 
 /** The subscriptions already in a group, so a product is looked up by id rather
  *  than assumed absent. */
@@ -445,9 +466,9 @@ async function subscriptionsIn(groupId) {
   );
 }
 
-const groups = await getAll(
-  `/v1/apps/${APP}/subscriptionGroups?fields[subscriptionGroups]=referenceName&limit=50`
-);
+const groups = products.length
+  ? await getAll(`/v1/apps/${APP}/subscriptionGroups?fields[subscriptionGroups]=referenceName&limit=50`)
+  : [];
 
 let group = null;
 let groupSubscriptions = [];
@@ -464,7 +485,9 @@ if (!group) {
   if (group) groupSubscriptions = await subscriptionsIn(group.id);
 }
 
-if (group) {
+if (!products.length) {
+  // An app with no products has no group to make or name.
+} else if (group) {
   record(
     'subscriptions',
     'group',
@@ -635,7 +658,7 @@ async function ensureAvailability(subscriptionId, label) {
   record('subscription availability', label, 'created', `${territories.length} territories`);
 }
 
-await ensureGroupLocalization(group?.id || null, DRY);
+if (products.length) await ensureGroupLocalization(group?.id || null, DRY);
 
 for (const product of products) {
   const label = product.productId;
@@ -867,14 +890,16 @@ for (const product of products) {
 const nextSteps = [];
 if (versionId) {
   nextSteps.push(
-    `store.json still has no versionId, build or state for ${VERSION}: add ` +
+    `the store file still has no versionId, build or state for ${VERSION}: add ` +
       `"versionId": "${versionId}", "state": "${versionState || '<the state above>'}" once a ` +
       'TestFlight run has uploaded the build, then run `node mobile/scripts/store-state.mjs --write`.'
   );
 }
 nextSteps.push(
-  'Each product still needs a review screenshot, the group its localized display name, and the app ' +
-    'its privacy answers and review notes — all App Store Connect UI steps.'
+  products.length
+    ? 'Each product still needs a review screenshot, the group its localized display name, and the app ' +
+      'its privacy answers and review notes — all App Store Connect UI steps.'
+    : 'The app still needs its privacy answers and review notes — both App Store Connect UI steps.'
 );
 nextSteps.push('Nothing was submitted for review.');
 console.log('');

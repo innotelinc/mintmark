@@ -31,6 +31,10 @@ on:
         description: Version string to create or check instead of the one pinned in store.json (e.g. 1.2)
         type: string
         default: ''
+      store:
+        description: Store file to read, for another app in the estate (e.g. store.json)
+        type: string
+        default: 'store.json'
       dry_run:
         description: Report what it would create without writing to App Store Connect
         type: boolean
@@ -54,6 +58,8 @@ jobs:
       ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
       # Empty means store.json's version, which is the one this repository ships.
       VERSION_STRING: ${{ inputs.version }}
+      # Which app's store file to create records from.
+      STORE_FILE: ${{ inputs.store }}
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
@@ -79,6 +85,11 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          if [ -n "$STORE_FILE" ]; then
+            # The script resolves the path against the repository root, not the
+            # step's working directory.
+            args+=(--store "$STORE_FILE")
+          fi
           if [ "$DRY_RUN" = "true" ]; then
             args+=(--plan)
             echo "dry run: nothing will be written to App Store Connect"
