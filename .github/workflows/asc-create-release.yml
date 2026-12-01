@@ -43,6 +43,10 @@ on:
         description: Report what it would create without writing to App Store Connect
         type: boolean
         default: false
+      diff_copy:
+        description: Print the copy a write would replace, field by field, and write nothing
+        type: boolean
+        default: false
 
 concurrency:
   group: mintmark-create-release
@@ -65,6 +69,7 @@ jobs:
       # Which app's store file to create records from.
       STORE_FILE: ${{ inputs.store }}
       DRY_RUN: ${{ inputs.dry_run }}
+      DIFF_COPY: ${{ inputs.diff_copy }}
     steps:
       - uses: actions/checkout@v4
 
@@ -109,6 +114,10 @@ jobs:
             # The script resolves the path against the repository root, not the
             # step's working directory.
             args+=(--store "$STORE_FILE")
+          fi
+          if [ "$DIFF_COPY" = "true" ]; then
+            args+=(--diff-copy)
+            echo "diff only: printing the copy a write would replace, and writing nothing"
           fi
           if [ "$DRY_RUN" = "true" ]; then
             args+=(--plan)

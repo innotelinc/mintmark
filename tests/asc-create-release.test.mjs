@@ -519,6 +519,77 @@ describe('creating the 1.2 records', () => {
     expect(held(root).versions.map((row) => row.attributes.versionString)).toContain('1.0');
   });
 
+  it('--diff-copy prints the copy a write would replace, and writes nothing', () => {
+    // An editable version holding copy, so the run is in the branch that would
+    // update a localization: one field with text on both sides, one empty at Apple.
+    const root = checkout();
+    mkdirSync(join(root, 'zapit'), { recursive: true });
+    writeFileSync(
+      join(root, 'zapit/store.json'),
+      JSON.stringify(
+        {
+          app: 'Mintmark Appraisal',
+          appId: '6834939837',
+          bundleId: 'us.inotel.mintmark',
+          platform: 'IOS',
+          version: '1.0',
+          description: 'A description the store file holds.',
+          keywords: 'coin,grade',
+          promotionalText: 'Promotional copy the store file holds.',
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(
+      statePath(root),
+      JSON.stringify({
+        versions: [
+          {
+            id: 'v-1.0',
+            type: 'appStoreVersions',
+            attributes: {
+              versionString: '1.0',
+              appStoreState: 'PREPARE_FOR_SUBMISSION',
+              releaseType: 'AFTER_APPROVAL',
+              platform: 'IOS',
+            },
+          },
+        ],
+        versionLocs: {
+          'v-1.0': [
+            {
+              id: 'vl-1.0',
+              type: 'appStoreVersionLocalizations',
+              attributes: {
+                locale: 'en-US',
+                supportUrl: 'https://mint.innotel.tech/support',
+                description: 'Copy App Store Connect holds now.',
+                keywords: 'coin,grade',
+                promotionalText: '',
+              },
+            },
+          ],
+        },
+      })
+    );
+
+    const diff = run(root, '--store', 'zapit/store.json', '--diff-copy');
+    expect(diff.stderr).toBe('');
+    expect(diff.status).toBe(0);
+    expect(diff.stdout).toContain('WOULD-UPDATE');
+    expect(diff.stdout).toContain('What a write would replace');
+    expect(diff.stdout).toContain('### description');
+    expect(diff.stdout).toContain('App Store Connect now');
+    expect(diff.stdout).toContain('Copy App Store Connect holds now.');
+    expect(diff.stdout).toContain('A description the store file holds.');
+    // An empty field at Apple is shown as such rather than as blank space, and the
+    // keywords agree, so that field is not printed at all.
+    expect(diff.stdout).toContain('(empty)');
+    expect(diff.stdout).not.toContain('### keywords');
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
+  });
+
   it('a plan reports what it would create and writes nothing', () => {
     const root = checkout();
     const plan = run(root, '--plan');

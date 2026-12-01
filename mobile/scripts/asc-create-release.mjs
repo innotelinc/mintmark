@@ -7,6 +7,7 @@
  *
  *   node scripts/asc-create-release.mjs               # create what is missing
  *   node scripts/asc-create-release.mjs --plan        # say what it would do, write nothing
+ *   node scripts/asc-create-release.mjs --diff-copy   # print the copy a write would replace
  *   node scripts/asc-create-release.mjs --summary f   # append the report to a step summary
  *   node scripts/asc-create-release.mjs --store ../zapit/store.json
  *
@@ -62,7 +63,10 @@ const API = 'https://api.appstoreconnect.apple.com';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const argv = process.argv.slice(2);
-const DRY = argv.includes('--plan');
+/** `--diff-copy` prints what a write would replace, so it is read-only too: the
+ *  dry-run flag follows it rather than being asked for twice. */
+const DIFF_COPY = argv.includes('--diff-copy');
+const DRY = argv.includes('--plan') || DIFF_COPY;
 const summaryAt = argv.indexOf('--summary');
 const SUMMARY = summaryAt >= 0 ? argv[summaryAt + 1] : null;
 const storeAt = argv.indexOf('--store');
@@ -170,6 +174,29 @@ function record(area, what, result, detail = '') {
 function die(message) {
   console.error(`::error::${message}`);
   process.exit(1);
+}
+
+/**
+ * What a write would replace, word for word: the copy App Store Connect holds now
+ * and the store file's, one fenced block each. Printed by `--diff-copy`, which
+ * never writes — the point is to read the copy that is about to disappear before
+ * it does. Lengths are in the headings because App Store Connect rejects a field
+ * over its limit, and a rewrite that shrank a description is worth noticing.
+ */
+function printCopyDiff(changed, existing) {
+  const lines = ['', `## What a write would replace — ${LOCALE} localization, ${STORE_LABEL}`];
+  for (const [field, value] of changed) {
+    const held = String(existing.attributes?.[field] ?? '').trim();
+    lines.push('');
+    lines.push(`### ${field} — App Store Connect holds ${held.length}, the store file has ${value.trim().length}`);
+    for (const [label, text] of [
+      ['App Store Connect now', held || '(empty)'],
+      [STORE_LABEL, value.trim()],
+    ]) {
+      lines.push('', `--- ${label}`, '```', text, '```');
+    }
+  }
+  console.log(lines.join('\n'));
 }
 
 /** Compare wording, not line endings or trailing blank lines. */
@@ -522,6 +549,7 @@ if (!versionId) {
       );
     } else if (DRY) {
       record('version copy', `${LOCALE} localization`, 'would-update', changed.map(([field]) => field).join(', '));
+      if (DIFF_COPY) printCopyDiff(changed, existing);
     } else {
       const attributes = Object.fromEntries(changed);
       await call(`/v1/appStoreVersionLocalizations/${existing.id}`, {
