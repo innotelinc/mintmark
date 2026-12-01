@@ -23,6 +23,14 @@ on:
         description: Version string to act on instead of the version pinned in store.json (e.g. 1.1, which Apple holds)
         type: string
         default: ''
+      store:
+        description: Store file to read, for another app in the estate (e.g. coursemate/store.json)
+        type: string
+        default: 'store.json'
+      build:
+        description: Build number to attach instead of the one in the store file
+        type: string
+        default: ''
 
 concurrency:
   group: mintmark-app-store-version
@@ -48,6 +56,8 @@ jobs:
       # build 14) finds a held version and returns the same way. Filling in 1.2's
       # versionId, build and state is what points this job at the new release.
       VERSION_STRING: ${{ inputs.version }}
+      STORE_FILE: ${{ inputs.store }}
+      BUILD_NUMBER: ${{ inputs.build }}
       DO_ATTACH: ${{ inputs.attach }}
       DO_WHATS_NEW: ${{ inputs.whats_new }}
     steps:
@@ -69,7 +79,11 @@ jobs:
             exit 1
           fi
 
+      # Only this repository's own store file is checked and published that way;
+      # another app's file is read by the script itself, which resolves its app
+      # from the bundle id when the file carries no appId.
       - name: Read the version from store.json
+        if: inputs.store == 'store.json'
         run: node mobile/scripts/store-state.mjs --github-env >> "$GITHUB_ENV"
 
       - name: Attach the build and write What's New

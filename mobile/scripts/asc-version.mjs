@@ -19,15 +19,23 @@ import { readFileSync } from 'node:fs';
 
 const API = 'https://api.appstoreconnect.apple.com';
 
-// store.json at the repository root is the one record of what Apple holds. The
-// workflow hands the values in through the environment; reading the same file
-// here means a hand-run cannot act on a version the repository does not claim.
-const STORE = JSON.parse(readFileSync(new URL('../../store.json', import.meta.url), 'utf8'));
+// The store file is the one record of what Apple holds. The workflow hands the
+// values in through the environment; reading the same file here means a hand-run
+// cannot act on a version the repository does not claim. STORE_FILE names which
+// app's file to read, so the attach job works for the rest of the estate too.
+const STORE_FILE = (process.env.STORE_FILE || 'store.json').trim();
+let STORE;
+try {
+  STORE = JSON.parse(readFileSync(new URL(`../../${STORE_FILE}`, import.meta.url), 'utf8'));
+} catch (err) {
+  console.error(`::error::cannot read ${STORE_FILE}: ${err.message}`);
+  process.exit(1);
+}
 
 const keyId = (process.env.ASC_KEY_ID || '').trim();
 const issuer = (process.env.ASC_ISSUER_ID || '').trim();
 const pem = (process.env.ASC_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
-const APP = process.env.APP_ID || STORE.appId;
+const APP_FROM_ENV = (process.env.APP_ID || '').trim();
 const VERSION = (process.env.VERSION_ID || '').trim() || STORE.versionId;
 // Optional: pick the record by version string instead of the pinned id, so the job can
 // be pointed at whichever version is in scope without editing this file.
@@ -79,6 +87,31 @@ async function call(path, init = {}) {
   }
   return body;
 }
+
+/** The app to act on: the environment's, then the store file's, and finally the
+ *  one bundle id Apple holds — the same resolution the release job uses, so a
+ *  store file that deliberately carries no appId works here too. */
+async function resolveAppId() {
+  if (APP_FROM_ENV) return APP_FROM_ENV;
+  if (STORE.appId) return String(STORE.appId);
+  const bundle = String(STORE.bundleId || '').trim();
+  if (!bundle) {
+    console.error(`::error::${STORE_FILE} carries neither an appId nor a bundleId`);
+    process.exit(1);
+  }
+  const found = await call(
+    `/v1/apps?filter[bundleId]=${encodeURIComponent(bundle)}&fields[apps]=bundleId&limit=5`
+  );
+  const hit = (found?.data || [])[0];
+  if (!hit) {
+    console.error(`::error::App Store Connect holds no app for bundle id ${bundle}`);
+    process.exit(1);
+  }
+  console.log(`resolved bundle ${bundle} to app ${hit.id}`);
+  return hit.id;
+}
+
+const APP = await resolveAppId();
 
 async function resolveVersionId() {
   if (!VERSION_STRING) return VERSION;
