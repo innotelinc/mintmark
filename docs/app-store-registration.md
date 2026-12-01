@@ -9,7 +9,7 @@ existing unless the run that created it does.
 | App | Repository | Bundle id | Icon | App Store Connect record |
 | --- | --- | --- | --- | --- |
 | Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
-| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL); no app record |
+| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL), copy in `zapit/store.json`; no app record — the one step it waits on |
 | CourseMate | `innotelinc/coursemate-ios` | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | none |
 | KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
 | TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
@@ -56,7 +56,13 @@ these need a shell (Capacitor or SwiftUI) before a record means anything.
 4. Add the version and paste its copy. `mobile/scripts/asc-create-release.mjs
    --store <app>/store.json` does this from a store file, and creates the version,
    its `en-US` localization and, when the file has a `subscriptions` array, the
-   products with their copy, price and availability.
+   products with their copy, price and availability. ZAPIT's file is
+   `zapit/store.json`, transcribed from its listing copy, so that job can be
+   dispatched for it now: `-f store=zapit/store.json -f dry_run=true` plans the
+   version and its copy without touching App Store Connect. A plan needs no
+   `appId` — a store file for an app Apple holds no record for says so under
+   `app` and still reports what it would create — and the write run refuses until
+   the record exists and its id is in the file.
 5. Attach a build from TestFlight, set the 1024 icon (already drawn, below), answer
    the privacy questions, write the App Review notes, and submit deliberately.
 
