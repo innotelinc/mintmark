@@ -9,7 +9,7 @@ existing unless the run that created it does.
 | App | Repository | Bundle id | Icon | App Store Connect record |
 | --- | --- | --- | --- | --- |
 | Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
-| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | none |
+| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL); no app record |
 | CourseMate | `innotelinc/coursemate-ios` | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | none |
 | KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
 | TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
@@ -24,11 +24,20 @@ is made in App Store Connect by a user with the Admin or Account Holder role. No
 amount of key or workflow changes that. Every row above with "none" is waiting on
 that one UI step, done once per app by whoever holds the account.
 
-**The bundle id itself can be registered.** `POST /v1/bundleIds` with
-`platform: IOS` is a real endpoint, so the identifier can be reserved by the same
-key `.github/workflows/asc-create-release.yml` already uses — that is the one part
-of registration a workflow could do, and it is worth doing only for an app that
-has an Xcode project to sign.
+**The bundle id itself can be registered, and is.** `POST /v1/bundleIds` is a real
+endpoint, so `mobile/scripts/asc-register-bundle.mjs` reserves an identifier with
+the same key the release job uses:
+
+```sh
+gh workflow run asc-register-bundle.yml -R innotelinc/mintmark --ref main \
+  -f bundle_id=tech.innotel.zapit -f bundle_name=ZAPIT
+```
+
+It looks the identifier up first, so a rerun writes nothing, and the release job
+runs it from `store.json`'s `bundleId` before creating any record. ZAPIT's was
+reserved this way and reads back as `9DXS5KG7U3 "ZAPIT", UNIVERSAL` — the portal
+makes new App IDs universal, which signs an iOS build exactly like an iOS one.
+Only an app with an Xcode project is worth reserving, so nothing else has been.
 
 **Four of them have no iOS app to register.** `telno` and `asterisk-console` are
 web control planes with no Xcode project; KAIRO's console lives in
