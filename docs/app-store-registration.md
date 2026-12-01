@@ -10,7 +10,7 @@ existing unless the run that created it does.
 | --- | --- | --- | --- | --- |
 | Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
 | ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL); app `6840253238` "ZAPIT File Transfer"; 1.0 `49b51570-736a-4372-bc22-2a9015cf68c2` in `PREPARE_FOR_SUBMISSION`; copy in `zapit/store.json` |
-| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | identifier reserved (`FJ8GT34M7C`, UNIVERSAL); app `6829340734` "COURSEMATE Buddy"; 1.0 `e33a9aef-1fac-4e91-aacc-49e10d704f45` in `PREPARE_FOR_SUBMISSION`; copy in `coursemate/store.json`, written rather than transcribed. The name `CourseMate` is refused as already held by another developer, so the record keeps its `COURSEMATE Buddy` name until a different one is chosen |
+| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | identifier reserved (`FJ8GT34M7C`, UNIVERSAL); app `6829340734` "CourseMate for iOS", renamed from "COURSEMATE Buddy" by the release job because plain `CourseMate` is held by another developer; 1.0 `e33a9aef-1fac-4e91-aacc-49e10d704f45` in `PREPARE_FOR_SUBMISSION`; copy in `coursemate/store.json`, written rather than transcribed |
 | KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
 | TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
 | INNOTEL | no repository of its own | not chosen | `brand/app-icons/innotel` | none |
@@ -87,13 +87,15 @@ these need a shell (Capacitor or SwiftUI) before a record means anything.
 
    The job also applies the store file's `app` to the App Store name, which Apple
    keeps on the app information's `en-US` localization, not on the app resource.
-   Apple refuses a name another developer holds: it did for `CourseMate` with 409
-   `ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE.DIFFERENT_ACCOUNT`, which the run reports
-   as `differs` with the two ways out — a different name in the store file and its
-   listing document, or a trademark claim. CourseMate's
-   file is `coursemate/store.json` and runs the same way
-   (`-f store=coursemate/store.json -f dry_run=true`); its record is named
-   `COURSEMATE Buddy` and needs renaming on App Information, not a new record.
+   That name is `CourseMate for iOS`, and a write run applied it: the record Apple
+   created as `COURSEMATE Buddy` now reads `CourseMate for iOS`, and a plan reports
+   `UNCHANGED app name: en-US "CourseMate for iOS"`. The suffixed name is not a
+   preference — Apple refuses plain `CourseMate` with 409
+   `ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE.DIFFERENT_ACCOUNT`, the name being used
+   by a different developer — and the run reports such a refusal as `differs` with
+   the two ways out: choose a name Apple will take, in the store file and its listing
+   document, or file a trademark claim. CourseMate's file is `coursemate/store.json`
+   and runs the same way (`-f store=coursemate/store.json -f dry_run=true`).
 5. Attach a build from TestFlight, set the 1024 icon (already drawn, below), answer
    the privacy questions, write the App Review notes, and submit deliberately.
    CourseMate's file is signed and uploaded by `innotelinc/coursemate`'s
