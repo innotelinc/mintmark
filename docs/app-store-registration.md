@@ -10,7 +10,7 @@ existing unless the run that created it does.
 | --- | --- | --- | --- | --- |
 | Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
 | ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL), copy in `zapit/store.json`; no app record — the one step it waits on |
-| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | no app record; copy in `coursemate/store.json`, written rather than transcribed |
+| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | identifier reserved (`FJ8GT34M7C`, UNIVERSAL), copy in `coursemate/store.json`, written rather than transcribed; no app record |
 | KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
 | TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
 | INNOTEL | no repository of its own | not chosen | `brand/app-icons/innotel` | none |
@@ -37,7 +37,9 @@ It looks the identifier up first, so a rerun writes nothing, and the release job
 runs it from `store.json`'s `bundleId` before creating any record. ZAPIT's was
 reserved this way and reads back as `9DXS5KG7U3 "ZAPIT", UNIVERSAL` — the portal
 makes new App IDs universal, which signs an iOS build exactly like an iOS one.
-Only an app with an Xcode project is worth reserving, so nothing else has been.
+Only an app with an Xcode project is worth reserving, so nothing else has been —
+and CourseMate's release job then reserved `us.innotel.coursemate`, which reads
+back as `FJ8GT34M7C "COURSEMATE", UNIVERSAL`, reported by the run as `UNCHANGED`.
 
 **One app had listing copy to transcribe, and the rest did not.** ZAPIT's
 `mobile/APP-STORE-LISTING.md` holds its listing and privacy answers, so
