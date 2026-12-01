@@ -17,9 +17,10 @@
  * A store file for an app App Store Connect does not hold yet carries no `appId`:
  * the identifier can be reserved (asc-register-bundle.mjs, which the release job
  * runs first), but the app record is a portal step, because `POST /v1/apps` does not
- * exist. There is nothing under it to write to, so `--plan` reports what it would
- * create once that record exists and stops, and a write run names the one step that
- * unblocks it.
+ * exist. The record is found from the file's `bundleId` (`GET /v1/apps?filter[bundleId]=`),
+ * so the portal click is the last step: no id has to be pasted back into the file.
+ * Until that click happens `--plan` reports what it would create and stops, and a
+ * write run names the one step that unblocks it.
  *
  * `supportUrl` and `marketingUrl` in the store file are used on a localization that
  * has to be created; without them they are inherited from the version Apple sells
@@ -102,7 +103,9 @@ for (const [name, value] of [
   if (!value) die(`${name} is not set; this job needs the App Store Connect key`);
 }
 
-const APP = String(STORE.appId || '').trim();
+/** The app record's id: the store file's when it names one, otherwise resolved
+ *  from `bundleId` before anything is written (see "the app record itself"). */
+let APP = String(STORE.appId || '').trim();
 const BUNDLE = String(STORE.bundleId || '').trim();
 const VERSION = (process.env.VERSION_STRING || '').trim() || String(STORE.version || '').trim();
 const LOCALE = 'en-US';
@@ -156,8 +159,8 @@ const failures = [];
 const nextSteps = [];
 
 /** One line per record this run looked at or wrote. `result` is the verb the
- *  report reads with: created, updated, unchanged, would-create, would-update,
- *  note, or differs (the only one that fails the run). */
+ *  report reads with: created, updated, unchanged, found, would-create,
+ *  would-update, note, or differs (the only one that fails the run). */
 function record(area, what, result, detail = '') {
   actions.push({ area, what, result, detail });
   console.log(`${result.toUpperCase().padEnd(12)} ${area}: ${what}${detail ? ` — ${detail}` : ''}`);
@@ -208,50 +211,6 @@ function finish() {
     for (const failure of failures) console.error(`::error::${failure}`);
     process.exit(1);
   }
-}
-
-// ------------------------------------------------------- the app record itself
-
-/** An app whose App Store Connect record does not exist yet. The identifier can be
- *  reserved through the API, but the app cannot, so the store file has no appId and
- *  there is nothing under it to write to. A plan says what it would create once that
- *  record exists; a write run names the one step that unblocks it, rather than
- *  failing halfway through a version it cannot point at an app. */
-if (!APP) {
-  if (!DRY) {
-    die(
-      `${STORE_LABEL} has no appId, so there is no app record to create ${VERSION} under: ` +
-        `create it in App Store Connect (My Apps → + → New App, an Account Holder or Admin role), ` +
-        `put its id in ${STORE_LABEL} as "appId", and rerun`
-    );
-  }
-  const name = BUNDLE || 'an app the store file does not name';
-  record(
-    'app',
-    name,
-    'note',
-    'App Store Connect holds no app record for it (My Apps → + → New App, Account Holder or ' +
-      'Admin), so nothing can be created under it yet'
-  );
-  record('version', VERSION, 'would-create', `platform ${PLATFORM}, release AFTER_APPROVAL`);
-  record('version copy', `${LOCALE} localization`, 'would-create', 'follows the version record');
-  const planned = Array.isArray(STORE.subscriptions) ? STORE.subscriptions.length : 0;
-  record(
-    'subscriptions',
-    'products',
-    'note',
-    planned
-      ? `${planned} recorded, created with the version once the group exists`
-      : 'the store file records none, so there is nothing to create'
-  );
-  nextSteps.push(
-    `Create the app record for ${BUNDLE || 'this app'} in App Store Connect, put its id in ` +
-      `${STORE_LABEL} as "appId", and rerun without dry_run to write the version and its copy.`
-  );
-  nextSteps.push('Nothing was submitted for review.');
-  finish();
-  // The rest of the run has no app to act under; finish() exits when a record differs.
-  process.exit(0);
 }
 
 // ------------------------------------------------------- App Store Connect
@@ -338,6 +297,81 @@ async function getAll(path) {
   }
   rows.included = included;
   return rows;
+}
+
+// ------------------------------------------------------- the app record itself
+
+/**
+ * The app record, when the store file does not name it. `appId` is optional on
+ * purpose: the record is created by a person in App Store Connect — `POST /v1/apps`
+ * does not exist — and the one thing an app does have before that click is its
+ * identifier, so the record is looked up by `bundleId`. That is what makes the
+ * portal step the last one: the next run finds the app, and nobody has to read an
+ * id off the portal and paste it into a file.
+ *
+ * No record yet is not an error: a plan says what it would create once the record
+ * exists, and a write run names the one step that unblocks it rather than failing
+ * halfway through a version it cannot point at an app.
+ */
+if (!APP) {
+  if (!BUNDLE) {
+    die(`${STORE_LABEL} has neither an appId nor a bundleId, so there is no app record to look for`);
+  }
+  const candidates = await getAll(
+    `/v1/apps?filter[bundleId]=${encodeURIComponent(BUNDLE)}&fields[apps]=name,bundleId,sku&limit=10`
+  );
+  if (candidates.length > 1) {
+    die(
+      `App Store Connect holds ${candidates.length} apps for ${BUNDLE} ` +
+        `(${candidates.map((row) => `${row.id} "${row.attributes?.name ?? ''}"`).join(', ')}); ` +
+        `name the one to release in ${STORE_LABEL} as "appId"`
+    );
+  }
+  if (candidates.length === 1) {
+    APP = candidates[0].id;
+    const name = candidates[0].attributes?.name;
+    record(
+      'app',
+      BUNDLE,
+      'found',
+      `${APP}${name ? ` "${name}"` : ''} by bundle id — ${STORE_LABEL} carries no appId, ` +
+        'and one is not needed'
+    );
+  } else {
+    if (!DRY) {
+      die(
+        `App Store Connect holds no app record for ${BUNDLE}, so there is nothing to create ${VERSION} under: ` +
+          `create it there (My Apps → + → New App, an Account Holder or Admin role) and rerun — ` +
+          `this job finds the app by its bundle id, so there is no "appId" to paste into ${STORE_LABEL}`
+      );
+    }
+    record(
+      'app',
+      BUNDLE,
+      'note',
+      'App Store Connect holds no app record for it (My Apps → + → New App, Account Holder or ' +
+        'Admin), so nothing can be created under it yet'
+    );
+    record('version', VERSION, 'would-create', `platform ${PLATFORM}, release AFTER_APPROVAL`);
+    record('version copy', `${LOCALE} localization`, 'would-create', 'follows the version record');
+    const planned = Array.isArray(STORE.subscriptions) ? STORE.subscriptions.length : 0;
+    record(
+      'subscriptions',
+      'products',
+      'note',
+      planned
+        ? `${planned} recorded, created with the version once the group exists`
+        : 'the store file records none, so there is nothing to create'
+    );
+    nextSteps.push(
+      `Create the app record for ${BUNDLE} in App Store Connect, then rerun without dry_run: ` +
+        'this job finds it by its bundle id, so there is no id to paste into the store file.'
+    );
+    nextSteps.push('Nothing was submitted for review.');
+    finish();
+    // The rest of the run has no app to act under; finish() exits when a record differs.
+    process.exit(0);
+  }
 }
 
 // ---------------------------------------------------------------- the version

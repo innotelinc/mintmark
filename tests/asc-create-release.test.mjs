@@ -61,6 +61,7 @@ const state = {
       },
     ],
   },
+  apps: [],
   groups: [],
   groupLocs: {},
   subscriptions: {},
@@ -83,6 +84,13 @@ globalThis.fetch = async (url, init = {}) => {
   const parts = u.pathname.split('/').filter(Boolean);
   appendFileSync(LOG, method + ' ' + u.pathname + '\\n');
 
+  // The lookup a store file without an appId relies on: Apple's answer for one
+  // bundle id, where state.apps is what the portal click would have created.
+  if (u.pathname === '/v1/apps' && method === 'GET') {
+    const wanted = u.searchParams.get('filter[bundleId]');
+    const apps = (state.apps || []).filter((app) => app.attributes.bundleId === wanted);
+    return reply({ data: apps, links: {} });
+  }
   if (parts[0] === 'v1' && parts[1] === 'apps' && parts[3] === 'appStoreVersions') {
     return reply({ data: state.versions, links: {} });
   }
@@ -438,16 +446,77 @@ describe('creating the 1.2 records', () => {
     expect(plan.stdout).toContain('tech.innotel.zapit');
     expect(plan.stdout).toContain('WOULD-CREATE version: 1.0');
     expect(plan.stdout).toContain('the store file records none');
-    // Nothing to look up without an app, so not even a read was issued.
-    expect(requests(root)).toEqual([]);
-    expect(held(root)).toBeNull();
+    // It looked the bundle id up — and only looked: one read, no writes. The stub
+    // persists on any request, so the state file exists; what matters is that it
+    // holds nothing this run made.
+    expect(requests(root)).toEqual(['GET /v1/apps']);
+    expect(held(root).versions.map((row) => row.attributes.versionString)).toEqual(['1.1']);
+    expect(held(root).groups).toEqual([]);
 
     // A write run cannot invent the app either, so it names the one step that can.
     const write = run(root, '--store', 'zapit/store.json');
     expect(write.status).toBe(1);
+    expect(write.stderr).toContain('My Apps');
     expect(write.stderr).toContain('appId');
     expect(write.stderr).toContain('zapit/store.json');
-    expect(requests(root)).toEqual([]);
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
+  });
+
+  it('finds the app record by bundle id when the store file has no appId', () => {
+    // The portal click is the last step: once the record exists, the bundle id in
+    // the store file is enough to find it, and no id is read off the portal and
+    // pasted back. This is ZAPIT's position the moment its record is created.
+    const root = checkout();
+    mkdirSync(join(root, 'zapit'), { recursive: true });
+    writeFileSync(
+      join(root, 'zapit/store.json'),
+      JSON.stringify(
+        {
+          app: 'ZAPIT File Transfer',
+          bundleId: 'tech.innotel.zapit',
+          platform: 'IOS',
+          version: '1.0',
+          description: 'Send a file to the phone next to you.',
+          promotionalText: 'Nothing leaves the two devices.',
+        },
+        null,
+        2
+      )
+    );
+    // What the app record looks like after it is created in the portal.
+    writeFileSync(
+      statePath(root),
+      JSON.stringify({
+        apps: [
+          {
+            id: '0000000001',
+            type: 'apps',
+            attributes: { name: 'ZAPIT File Transfer', bundleId: 'tech.innotel.zapit' },
+          },
+        ],
+      })
+    );
+
+    const plan = run(root, '--store', 'zapit/store.json', '--plan');
+    expect(plan.stderr).toBe('');
+    expect(plan.status).toBe(0);
+    expect(plan.stdout).toContain('FOUND');
+    expect(plan.stdout).toContain('0000000001');
+    expect(plan.stdout).toContain('WOULD-CREATE version: 1.0');
+    expect(plan.stdout).not.toContain('holds no app record');
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
+
+    const write = run(root, '--store', 'zapit/store.json');
+    expect(write.stderr).toBe('');
+    expect(write.status).toBe(0);
+    const writes = requests(root)
+      .filter((line) => !line.startsWith('GET '))
+      .map((line) => line.replace(/\/(?:vl|v)-\d+/g, '/:id'));
+    expect(writes).toEqual([
+      'POST /v1/appStoreVersions',
+      'POST /v1/appStoreVersions/:id/appStoreVersionLocalizations',
+    ]);
+    expect(held(root).versions.map((row) => row.attributes.versionString)).toContain('1.0');
   });
 
   it('a plan reports what it would create and writes nothing', () => {

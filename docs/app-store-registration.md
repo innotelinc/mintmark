@@ -77,7 +77,9 @@ these need a shell (Capacitor or SwiftUI) before a record means anything.
    version and its copy without touching App Store Connect. A plan needs no
    `appId` — a store file for an app Apple holds no record for says so under
    `app` and still reports what it would create — and the write run refuses until
-   the record exists and its id is in the file. CourseMate's file is
+   the record exists. No id is pasted back: a store file with no `appId` makes the
+   job ask Apple for the app by its `bundleId` (`GET /v1/apps?filter[bundleId]=`)
+   and report it as `FOUND`, so the portal click is the last step. CourseMate's file is
    `coursemate/store.json`, and its plan runs the same way
    (`-f store=coursemate/store.json -f dry_run=true`): it reports the version and
    copy as `would-create` under a note that Apple holds no record for
