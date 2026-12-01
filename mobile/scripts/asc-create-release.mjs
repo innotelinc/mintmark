@@ -1164,14 +1164,21 @@ for (const product of products) {
 // --------------------------------------------------------------- what's next
 
 if (versionId && !(STORE.versionId && STORE.build && STORE.state)) {
+  const fields = attachedBuild
+    ? `"versionId": "${versionId}", "build": "${attachedBuild}", ` +
+      `"state": "${versionState || '<the state above>'}"`
+    : `"versionId": "${versionId}", "state": "${versionState || '<the state above>'}"`;
+  // Regenerating the listing block is this repository's own store file's job:
+  // store-state.mjs rewrites mobile/STORE-LISTING.md, which another app's store
+  // file does not have.
+  const then = STORE_LABEL !== 'store.json'
+    ? ''
+    : attachedBuild
+      ? ', then run `node mobile/scripts/store-state.mjs --write`.'
+      : ' once a TestFlight build is attached to this version, then run ' +
+        '`node mobile/scripts/store-state.mjs --write`.';
   nextSteps.push(
-    `the store file still has no versionId, build or state for ${VERSION}: add ` +
-      `"versionId": "${versionId}", "state": "${versionState || '<the state above>'}"` +
-      (attachedBuild ? `, "build": "${attachedBuild}"` : '') +
-      (attachedBuild
-        ? ', then run `node mobile/scripts/store-state.mjs --write`.'
-        : ' once a TestFlight build is attached to this version, then run ' +
-          '`node mobile/scripts/store-state.mjs --write`.')
+    `the store file still has no versionId, build or state for ${VERSION}: add ${fields}${then}`
   );
 }
 nextSteps.push(
