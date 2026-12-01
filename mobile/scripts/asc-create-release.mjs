@@ -628,13 +628,31 @@ if (!NAME) {
     } else if (DRY) {
       record('app name', `"${held}" → "${NAME}"`, 'would-update', `${LOCALE} app information`);
     } else {
-      await call(`/v1/appInfoLocalizations/${localization.id}`, {
+      const res = await callSafe(`/v1/appInfoLocalizations/${localization.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
           data: { type: 'appInfoLocalizations', id: localization.id, attributes: { name: NAME } },
         }),
       });
-      record('app name', `"${held}" → "${NAME}"`, 'updated', `${LOCALE} app information`);
+      if (res.ok) {
+        record('app name', `"${held}" → "${NAME}"`, 'updated', `${LOCALE} app information`);
+      } else {
+        // A name another developer already holds is a decision, not a bug: Apple
+        // refuses it with a 409 and a sentence that names the way out, and the run
+        // has to say that rather than print the raw error and stop.
+        const error = (res.body?.errors || [])[0] || {};
+        const duplicate = res.status === 409 || /DUPLICATE/.test(error.code || '');
+        record(
+          'app name',
+          `"${held}" → "${NAME}"`,
+          'differs',
+          duplicate
+            ? `App Store Connect refuses "${NAME}" — the name is already used on a different account ` +
+                `(${error.code || res.status}). Choose another App Store name in ${STORE_LABEL} and in the ` +
+                'listing document, or file a trademark claim with Apple'
+            : `App Store Connect refused the name (${res.status} ${error.code || ''}): ${error.detail || 'no detail'}`
+        );
+      }
     }
   }
 }

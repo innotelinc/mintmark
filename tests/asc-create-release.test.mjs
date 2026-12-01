@@ -101,6 +101,22 @@ globalThis.fetch = async (url, init = {}) => {
     return reply({ data: state.appInfos, included: state.appInfoLocs, links: {} });
   }
   if (parts[1] === 'appInfoLocalizations' && method === 'PATCH') {
+    // A name another developer holds is refused exactly as Apple refuses it.
+    if (body.data.attributes.name === 'CourseMate') {
+      return reply(
+        {
+          errors: [
+            {
+              status: '409',
+              code: 'ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE.DIFFERENT_ACCOUNT',
+              title: 'The provided entity includes an attribute with a value that has already been used on a different account.',
+              detail: 'The app name you entered is already being used. If you have trademark rights to this name and would like it released for your use, submit a claim.',
+            },
+          ],
+        },
+        409
+      );
+    }
     const row = (state.appInfoLocs || []).find((loc) => loc.id === parts[2]);
     if (row) Object.assign(row.attributes, body.data.attributes);
     return reply({ data: row });
@@ -550,7 +566,7 @@ describe('creating the 1.2 records', () => {
       join(root, 'coursemate/store.json'),
       JSON.stringify(
         {
-          app: 'CourseMate',
+          app: 'CourseMate Study',
           appId: '6829340734',
           bundleId: 'us.innotel.coursemate',
           platform: 'IOS',
@@ -608,6 +624,7 @@ describe('creating the 1.2 records', () => {
     expect(plan.status).toBe(0);
     expect(plan.stdout).toMatch(/WOULD-UPDATE\s+app name/);
     expect(plan.stdout).toContain('"COURSEMATE Buddy"');
+    expect(plan.stdout).toContain('"CourseMate Study"');
     expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
     expect(held(root).appInfoLocs[0].attributes.name).toBe('COURSEMATE Buddy');
 
@@ -617,11 +634,82 @@ describe('creating the 1.2 records', () => {
     expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([
       'PATCH /v1/appInfoLocalizations/ail-1',
     ]);
-    expect(held(root).appInfoLocs[0].attributes.name).toBe('CourseMate');
+    expect(held(root).appInfoLocs[0].attributes.name).toBe('CourseMate Study');
 
     const again = run(root, '--store', 'coursemate/store.json');
     expect(again.stdout).toMatch(/UNCHANGED\s+app name/);
     expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
+  });
+
+  it('reports a name Apple already uses as a decision, not a crash', () => {
+    // The live refusal for CourseMate: ENTITY_ERROR...DUPLICATE.DIFFERENT_ACCOUNT,
+    // a 409 saying another developer holds the name. That is a naming decision and
+    // a trademark claim, so the run says so in a sentence and changes nothing.
+    const root = checkout();
+    mkdirSync(join(root, 'coursemate'), { recursive: true });
+    writeFileSync(
+      join(root, 'coursemate/store.json'),
+      JSON.stringify(
+        {
+          app: 'CourseMate',
+          appId: '6829340734',
+          bundleId: 'us.innotel.coursemate',
+          platform: 'IOS',
+          version: '1.0',
+          description: 'Copy Apple holds.',
+          keywords: 'study,notes',
+          promotionalText: 'Promo copy.',
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(
+      statePath(root),
+      JSON.stringify({
+        versions: [
+          {
+            id: 'v-1.0',
+            type: 'appStoreVersions',
+            attributes: {
+              versionString: '1.0',
+              appStoreState: 'PREPARE_FOR_SUBMISSION',
+              releaseType: 'AFTER_APPROVAL',
+              platform: 'IOS',
+            },
+          },
+        ],
+        versionLocs: {
+          'v-1.0': [
+            {
+              id: 'vl-1.0',
+              type: 'appStoreVersionLocalizations',
+              attributes: {
+                locale: 'en-US',
+                supportUrl: 'https://coursemate.innotel.tech/',
+                description: 'Copy Apple holds.',
+                keywords: 'study,notes',
+                promotionalText: 'Promo copy.',
+              },
+            },
+          ],
+        },
+        appInfoLocs: [
+          { id: 'ail-1', type: 'appInfoLocalizations', attributes: { locale: 'en-US', name: 'COURSEMATE Buddy' } },
+        ],
+      })
+    );
+
+    const plan = run(root, '--store', 'coursemate/store.json', '--plan');
+    expect(plan.status).toBe(0);
+    expect(plan.stdout).toMatch(/WOULD-UPDATE\s+app name/);
+
+    const write = run(root, '--store', 'coursemate/store.json');
+    expect(write.status).toBe(1);
+    expect(write.stderr).toContain('already used on a different account');
+    expect(write.stderr).toContain('trademark claim');
+    // The record keeps the name it had: nothing was half-applied.
+    expect(held(root).appInfoLocs[0].attributes.name).toBe('COURSEMATE Buddy');
   });
 
   it('--diff-copy prints the copy a write would replace, and writes nothing', () => {
