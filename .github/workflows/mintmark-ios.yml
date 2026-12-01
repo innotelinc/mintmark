@@ -381,6 +381,33 @@ jobs:
           IOS_BUILD_NUMBER: ${{ github.run_number }}
         run: node scripts/asc-compliance.mjs
 
+      # The build belongs on the App Store version, not only in TestFlight. On
+      # 1 December 2026 store.json recorded 1.2 on build 16 while the version
+      # carried no build: run 16 uploaded it, and attaching was a separate dispatch
+      # nobody made. So the run that uploads the build attaches it, and the only
+      # build a store file can name is one a run put on the version.
+      #
+      # The compliance step above has already waited for Apple to list this build
+      # and answer it, which is the state mobile/scripts/asc-version.mjs needs to
+      # attach. The script reads the version back afterwards, so the run's notice
+      # states what App Store Connect now holds. Nothing is submitted for review,
+      # and What's New is not written here: both stay deliberate acts on the
+      # version record, as they are in .github/workflows/asc-attach-build.yml.
+      - name: Attach the build to the App Store version
+        if: ${{ github.event_name == 'push' || inputs.upload }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          # store.json names the app; the version is the marketing version this run
+          # stamped, so a 1.3 build is never attached to the 1.2 record.
+          STORE_FILE: store.json
+          VERSION_STRING: ${{ env.IOS_MARKETING_VERSION }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          DO_ATTACH: 'true'
+          DO_WHATS_NEW: 'false'
+        run: node scripts/asc-version.mjs
+
       - name: Keep the archive and .ipa
         if: always()
         uses: actions/upload-artifact@v4

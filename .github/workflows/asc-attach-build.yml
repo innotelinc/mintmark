@@ -5,6 +5,10 @@ name: App Store version
 # path here — sending a version to review stays a deliberate act in App Store
 # Connect, not something a workflow input can trigger by accident.
 #
+# The TestFlight job attaches the build it uploads itself (mintmark-ios.yml), so
+# this is left for a build already in TestFlight: an older one, a re-attach after
+# the version was edited, or another app's store file.
+#
 # The App Store Connect key is the same three secrets the TestFlight job uses;
 # APPLE_TEAM_ID is not needed because this makes no signing calls.
 

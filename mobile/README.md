@@ -20,7 +20,10 @@ the first screen — it is stored on the device.
 
 No Mac and no EAS account: `.github/workflows/mintmark-ios.yml` runs on a macOS
 runner, generates the Xcode project, archives it, and uploads the `.ipa` to
-TestFlight with the App Store Connect API key.
+TestFlight with the App Store Connect API key. The same run then attaches that
+build to the App Store version for the marketing version it stamped, so a build
+cannot sit in TestFlight while `store.json` claims the version carries it.
+Nothing is submitted for review.
 
 Bundle id: **us.inotel.mintmark**. It is fixed once the App Store Connect app
 record exists, so change it in `app.json` before the first upload if you want
