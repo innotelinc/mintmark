@@ -27,6 +27,12 @@
  * has to be created; without them they are inherited from the version Apple sells
  * today, which is where they already are on every app that has shipped.
  *
+ * The file's `app` is the App Store name, and it is written where Apple keeps it:
+ * the app information's `en-US` localization (`appInfoLocalizations.name`), not the
+ * `apps` resource, whose name is a copy. That field is editable only while the app
+ * information is, so a rename on a live app waits for its next version and is
+ * reported as `differs` rather than forced.
+ *
  * Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (the same key the
  * TestFlight and store-state jobs use), and optionally VERSION_STRING to act on a
  * version other than the store file's.
@@ -559,6 +565,76 @@ if (!versionId) {
         }),
       });
       record('version copy', `${LOCALE} localization`, 'updated', Object.keys(attributes).join(', '));
+    }
+  }
+}
+
+// ---------------------------------------------------------- the app's name
+
+/** The states an app information can still be edited in. Outside them Apple holds
+ *  the name and a rename has to ride the next version, which is a decision. */
+const APP_INFO_EDITABLE = [
+  'PREPARE_FOR_SUBMISSION',
+  'READY_FOR_SUBMISSION',
+  'DEVELOPER_REJECTED',
+  'REJECTED',
+  'METADATA_REJECTED',
+];
+
+/**
+ * The App Store name, applied where Apple keeps it. `apps.name` is a copy of this
+ * field, so patching the app resource would change nothing a customer sees: the
+ * name on the listing is `appInfoLocalizations.name`, and it is editable only while
+ * that app information is. A record created in the portal can be named anything —
+ * CourseMate's is `COURSEMATE Buddy` — so the store file is the name of record and
+ * this is what makes it true at Apple.
+ */
+const NAME = String(STORE.app || '').trim();
+if (!NAME) {
+  record('app name', LOCALE, 'note', `${STORE_LABEL} names no app, so there is no name to apply`);
+} else if (NAME.length > 30) {
+  die(`${STORE_LABEL}'s app "${NAME}" is ${NAME.length} characters; App Store Connect allows 30`);
+} else {
+  const infos = await getAll(
+    `/v1/apps/${APP}/appInfos?include=appInfoLocalizations` +
+      '&fields[appInfos]=state&fields[appInfoLocalizations]=locale,name,subtitle&limit=10'
+  );
+  const info = infos.find((row) => APP_INFO_EDITABLE.includes(row.attributes?.state)) || infos[0] || null;
+  const localization = (infos.included || []).find(
+    (row) => row.type === 'appInfoLocalizations' && row.attributes?.locale === LOCALE
+  );
+
+  if (!info) {
+    record('app name', LOCALE, 'differs', 'App Store Connect returned no app information for the app');
+  } else if (!localization) {
+    record(
+      'app name',
+      LOCALE,
+      'differs',
+      `the ${LOCALE} app information holds no localization, so there is no name to set; add it on the App Information page`
+    );
+  } else {
+    const held = String(localization.attributes?.name ?? '').trim();
+    if (held === NAME) {
+      record('app name', `${LOCALE} "${held}"`, 'unchanged', 'App Store Connect already names the app this');
+    } else if (!APP_INFO_EDITABLE.includes(info.attributes?.state)) {
+      record(
+        'app name',
+        `"${held}" → "${NAME}"`,
+        'differs',
+        `the app information is ${info.attributes?.state}, so the name cannot be changed until the next version; ` +
+          'rename it on the App Information page, or submit a version that carries it'
+      );
+    } else if (DRY) {
+      record('app name', `"${held}" → "${NAME}"`, 'would-update', `${LOCALE} app information`);
+    } else {
+      await call(`/v1/appInfoLocalizations/${localization.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          data: { type: 'appInfoLocalizations', id: localization.id, attributes: { name: NAME } },
+        }),
+      });
+      record('app name', `"${held}" → "${NAME}"`, 'updated', `${LOCALE} app information`);
     }
   }
 }

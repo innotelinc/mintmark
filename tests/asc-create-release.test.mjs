@@ -62,6 +62,12 @@ const state = {
     ],
   },
   apps: [],
+  // The app information Apple holds: one editable record, named as this
+  // repository's store.json names the app, so a run that matches writes nothing.
+  appInfos: [{ id: 'ai-1', type: 'appInfos', attributes: { state: 'PREPARE_FOR_SUBMISSION' } }],
+  appInfoLocs: [
+    { id: 'ail-1', type: 'appInfoLocalizations', attributes: { locale: 'en-US', name: 'Mintmark Appraisal' } },
+  ],
   groups: [],
   groupLocs: {},
   subscriptions: {},
@@ -90,6 +96,14 @@ globalThis.fetch = async (url, init = {}) => {
     const wanted = u.searchParams.get('filter[bundleId]');
     const apps = (state.apps || []).filter((app) => app.attributes.bundleId === wanted);
     return reply({ data: apps, links: {} });
+  }
+  if (parts[0] === 'v1' && parts[1] === 'apps' && parts[3] === 'appInfos') {
+    return reply({ data: state.appInfos, included: state.appInfoLocs, links: {} });
+  }
+  if (parts[1] === 'appInfoLocalizations' && method === 'PATCH') {
+    const row = (state.appInfoLocs || []).find((loc) => loc.id === parts[2]);
+    if (row) Object.assign(row.attributes, body.data.attributes);
+    return reply({ data: row });
   }
   if (parts[0] === 'v1' && parts[1] === 'apps' && parts[3] === 'appStoreVersions') {
     return reply({ data: state.versions, links: {} });
@@ -405,10 +419,14 @@ describe('creating the 1.2 records', () => {
     expect(writes).toEqual([
       'POST /v1/appStoreVersions',
       'POST /v1/appStoreVersions/:id/appStoreVersionLocalizations',
+      // The store file names the app ZAPIT; the app information Apple holds says
+      // Mintmark Appraisal, so the name is applied in the same run.
+      'PATCH /v1/appInfoLocalizations/ail-1',
     ]);
     // Nothing looked for a product or a group either.
     expect(requests(root).some((line) => line.includes('subscription'))).toBe(false);
     expect(run1.stdout).toContain('the store file records none');
+    expect(held(root).appInfoLocs[0].attributes.name).toBe('ZAPIT');
 
     const account = held(root);
     expect(account.groups).toEqual([]);
@@ -515,8 +533,95 @@ describe('creating the 1.2 records', () => {
     expect(writes).toEqual([
       'POST /v1/appStoreVersions',
       'POST /v1/appStoreVersions/:id/appStoreVersionLocalizations',
+      // The resolved record is still named Mintmark Appraisal in the stub, and this
+      // file names the app ZAPIT File Transfer, so the run renames it too.
+      'PATCH /v1/appInfoLocalizations/ail-1',
     ]);
     expect(held(root).versions.map((row) => row.attributes.versionString)).toContain('1.0');
+  });
+
+  it("applies the store file's app name, once, and only when it is asked to", () => {
+    // CourseMate's position: the record exists and is named COURSEMATE Buddy. The
+    // store file is the name of record, so a plan says what it would change, a write
+    // run changes it, and a rerun finds nothing left to do.
+    const root = checkout();
+    mkdirSync(join(root, 'coursemate'), { recursive: true });
+    writeFileSync(
+      join(root, 'coursemate/store.json'),
+      JSON.stringify(
+        {
+          app: 'CourseMate',
+          appId: '6829340734',
+          bundleId: 'us.innotel.coursemate',
+          platform: 'IOS',
+          version: '1.0',
+          description: 'Copy Apple holds.',
+          keywords: 'study,notes',
+          promotionalText: 'Promo copy.',
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(
+      statePath(root),
+      JSON.stringify({
+        versions: [
+          {
+            id: 'v-1.0',
+            type: 'appStoreVersions',
+            attributes: {
+              versionString: '1.0',
+              appStoreState: 'PREPARE_FOR_SUBMISSION',
+              releaseType: 'AFTER_APPROVAL',
+              platform: 'IOS',
+            },
+          },
+        ],
+        versionLocs: {
+          'v-1.0': [
+            {
+              id: 'vl-1.0',
+              type: 'appStoreVersionLocalizations',
+              attributes: {
+                locale: 'en-US',
+                supportUrl: 'https://coursemate.innotel.tech/',
+                description: 'Copy Apple holds.',
+                keywords: 'study,notes',
+                promotionalText: 'Promo copy.',
+              },
+            },
+          ],
+        },
+        appInfoLocs: [
+          {
+            id: 'ail-1',
+            type: 'appInfoLocalizations',
+            attributes: { locale: 'en-US', name: 'COURSEMATE Buddy' },
+          },
+        ],
+      })
+    );
+
+    const plan = run(root, '--store', 'coursemate/store.json', '--plan');
+    expect(plan.stderr).toBe('');
+    expect(plan.status).toBe(0);
+    expect(plan.stdout).toMatch(/WOULD-UPDATE\s+app name/);
+    expect(plan.stdout).toContain('"COURSEMATE Buddy"');
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
+    expect(held(root).appInfoLocs[0].attributes.name).toBe('COURSEMATE Buddy');
+
+    const write = run(root, '--store', 'coursemate/store.json');
+    expect(write.stderr).toBe('');
+    expect(write.status).toBe(0);
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([
+      'PATCH /v1/appInfoLocalizations/ail-1',
+    ]);
+    expect(held(root).appInfoLocs[0].attributes.name).toBe('CourseMate');
+
+    const again = run(root, '--store', 'coursemate/store.json');
+    expect(again.stdout).toMatch(/UNCHANGED\s+app name/);
+    expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
   });
 
   it('--diff-copy prints the copy a write would replace, and writes nothing', () => {
