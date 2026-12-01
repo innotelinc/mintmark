@@ -285,6 +285,8 @@ function checkout() {
   mkdirSync(join(root, '.git'));
   mkdirSync(join(root, 'mobile/scripts'), { recursive: true });
   copyFileSync(SCRIPT, join(root, 'mobile/scripts/asc-create-release.mjs'));
+  // Beside it, the module it imports: the App Store name limit.
+  copyFileSync(join(ROOT, 'mobile/scripts/app-store.mjs'), join(root, 'mobile/scripts/app-store.mjs'));
   // The script reads the Pro product ids from the shared config.
   mkdirSync(join(root, 'src/shared'), { recursive: true });
   copyFileSync(join(ROOT, 'src/shared/config.ts'), join(root, 'src/shared/config.ts'));

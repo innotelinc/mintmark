@@ -65,6 +65,8 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { NAME_LIMIT } from './app-store.mjs';
+
 const API = 'https://api.appstoreconnect.apple.com';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -592,8 +594,8 @@ const APP_INFO_EDITABLE = [
 const NAME = String(STORE.app || '').trim();
 if (!NAME) {
   record('app name', LOCALE, 'note', `${STORE_LABEL} names no app, so there is no name to apply`);
-} else if (NAME.length > 30) {
-  die(`${STORE_LABEL}'s app "${NAME}" is ${NAME.length} characters; App Store Connect allows 30`);
+} else if (NAME.length > NAME_LIMIT) {
+  die(`${STORE_LABEL}'s app "${NAME}" is ${NAME.length} characters; App Store Connect allows ${NAME_LIMIT}`);
 } else {
   const infos = await getAll(
     `/v1/apps/${APP}/appInfos?include=appInfoLocalizations` +

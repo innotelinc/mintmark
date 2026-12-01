@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { NAME_LIMIT } from '../mobile/scripts/app-store.mjs';
+
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /** App Store Connect's limits for one app's copy, in characters. */
@@ -25,12 +27,7 @@ const LIMITS = { whatsNew: 4000, description: 4000, subtitle: 30, promotionalTex
 /** App Store Connect's limits for a subscription's localized copy. */
 const SUBSCRIPTION_LIMITS = { displayName: 45, description: 55 };
 
-/**
- * How long an App Store name may be. This one is not copy — it is the name under
- * the icon, the one a release now applies from `app` — and Apple refuses anything
- * longer, so a file over the limit would fail every run instead of here.
- */
-const NAME_LIMIT = 30;
+
 
 const SKIP = new Set(['node_modules', '.git']);
 
@@ -102,10 +99,6 @@ describe.each(FILES)('%s', (path) => {
     );
     // Padded whitespace would count toward Apple's limit and show in the listing.
     expect(store.app, `${path} app has leading or trailing space`).toBe(store.app.trim());
-    // The release job refuses a longer name before it writes, so this is the same
-    // rule seen earlier: `asc-create-release.mjs` compares against 30.
-    const source = readFileSync(join(ROOT, 'mobile/scripts/asc-create-release.mjs'), 'utf8');
-    expect(source, 'asc-create-release.mjs no longer refuses a name over 30').toContain('NAME.length > 30');
   });
 
   it('keeps a subscription\'s copy inside its limits', () => {
