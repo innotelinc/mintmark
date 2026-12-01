@@ -1,9 +1,10 @@
 name: Store state
 
 # Read-only, once a day and on demand: ask App Store Connect what it holds for
-# this app and compare that with store.json, the record the version job and the
-# listing document both read. A mismatch means the repository is telling people
-# something Apple does not — the run fails with the exact field that drifted, in
+# every app in the estate and compare that with its store file — this repository's
+# own record, and each app's file beside it (coursemate/store.json,
+# zapit/store.json). A mismatch means the repository is telling people something
+# Apple does not — the run fails with the file and the exact field that drifted, in
 # the log and in the job summary, and nothing at Apple is written.
 #
 # mobile/scripts/store-state.mjs has no write path: this workflow cannot attach a
@@ -54,5 +55,7 @@ jobs:
       - name: Check the record and the listing block
         run: node mobile/scripts/store-state.mjs
 
-      - name: Compare the record with what Apple holds
-        run: node mobile/scripts/store-state.mjs --verify-live --summary "$GITHUB_STEP_SUMMARY"
+      # --all runs the check once per store file, so one app's drift is reported
+      # beside the others instead of hiding them behind the first failure.
+      - name: Compare every app's record with what Apple holds
+        run: node mobile/scripts/store-state.mjs --all --verify-live --summary "$GITHUB_STEP_SUMMARY"

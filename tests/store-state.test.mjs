@@ -586,16 +586,15 @@ const answer = (table, match) => {
   return row.body;
 };
 
-/** Run --verify-live in a checkout against the stand-in API, optionally after
- *  changing what Apple is said to hold. */
-function verifyLive(root, store, edit = (table) => table) {
+/** Run the script in a checkout against the stand-in API, with the arguments given. */
+function runStubbed(root, table, ...args) {
   const stub = join(root, 'asc-stub.mjs');
   const responses = join(root, 'asc-responses.json');
   writeFileSync(stub, STUB);
-  writeFileSync(responses, JSON.stringify(edit(appleHolds(store))));
+  writeFileSync(responses, JSON.stringify(table));
   return spawnSync(
     process.execPath,
-    ['--import', pathToFileURL(stub).href, join(root, 'mobile/scripts/store-state.mjs'), '--verify-live'],
+    ['--import', pathToFileURL(stub).href, join(root, 'mobile/scripts/store-state.mjs'), ...args],
     {
       cwd: root,
       encoding: 'utf8',
@@ -608,6 +607,11 @@ function verifyLive(root, store, edit = (table) => table) {
       },
     }
   );
+}
+
+/** --verify-live in a checkout, optionally after changing what Apple is said to hold. */
+function verifyLive(root, store, edit = (table) => table) {
+  return runStubbed(root, edit(appleHolds(store)), '--verify-live');
 }
 
 describe('the read-only comparison with App Store Connect', () => {
@@ -788,5 +792,116 @@ describe('the read-only comparison with App Store Connect', () => {
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('App Store Connect has no en-US localization for 1.2');
+  });
+});
+
+// ------------------------------------------------- other apps' store files
+// The scheduled job checks every app's store file, not only this repository's, so
+// a version record Apple has stopped matching fails there instead of only in a
+// release plan somebody ran by hand.
+
+/** CourseMate's file as the estate holds it: no appId — the app is resolved from
+ *  the bundle id — and the version record a release plan published. */
+function otherStore() {
+  return {
+    app: 'CourseMate for iOS',
+    bundleId: 'us.innotel.coursemate',
+    listing: { repo: 'innotelinc/coursemate-ios', path: 'docs/APP-STORE-LISTING.md', transcribed: false },
+    platform: 'IOS',
+    version: '1.0',
+    versionId: '00000000-0000-0000-0000-0000000000c1',
+    build: '122',
+    state: 'PREPARE_FOR_SUBMISSION',
+    notes: 'a fixture',
+  };
+}
+
+/** The stand-in App Store Connect for that app: one version carrying one build. */
+function courseMateHolds(store) {
+  const version = {
+    type: 'appStoreVersions',
+    id: store.versionId,
+    attributes: { versionString: '1.0', appStoreState: 'PREPARE_FOR_SUBMISSION' },
+  };
+  return [
+    {
+      match: '/apps?filter[bundleId]=',
+      body: {
+        data: [
+          { type: 'apps', id: '6829340734', attributes: { bundleId: 'us.innotel.coursemate' } },
+        ],
+      },
+    },
+    {
+      match: '?include=build',
+      body: {
+        data: version,
+        included: [
+          { type: 'builds', id: 'build-122', attributes: { version: '122', processingState: 'VALID' } },
+        ],
+      },
+    },
+    { match: '/appStoreVersions?filter', body: { data: [version] } },
+  ];
+}
+
+/** A checkout that also holds CourseMate's store file. */
+function checkoutWithOther() {
+  const { root } = checkout();
+  const other = otherStore();
+  mkdirSync(join(root, 'coursemate'), { recursive: true });
+  writeFileSync(join(root, 'coursemate/store.json'), `${JSON.stringify(other, null, 2)}\n`);
+  return { root, other };
+}
+
+describe("another app's store file", () => {
+  it('verifies its version, build and state, resolving the app from the bundle id', () => {
+    const { root, other } = checkoutWithOther();
+    const result = runStubbed(
+      root,
+      courseMateHolds(other),
+      '--store',
+      'coursemate/store.json',
+      '--verify-live'
+    );
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('coursemate/store.json: the listing is innotelinc/coursemate-ios');
+  });
+
+  it('fails when Apple attaches a different build, naming that file', () => {
+    const { root, other } = checkoutWithOther();
+    const table = courseMateHolds(other);
+    table.find((row) => row.match === '?include=build').body.included[0].attributes.version = '121';
+    const result = runStubbed(
+      root,
+      table,
+      '--store',
+      'coursemate/store.json',
+      '--verify-live'
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      'coursemate/store.json says 1.0 is on build 122; Apple has build 121 attached'
+    );
+  });
+
+  it('checks every store file with --all, and names the one that fails', () => {
+    const { root } = checkoutWithOther();
+    const path = join(root, 'coursemate/store.json');
+    const file = JSON.parse(readFileSync(path, 'utf8'));
+    file.state = 'SHIPPED';
+    writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`);
+
+    const result = run(root, '--all');
+
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain('checking 2 store file(s): store.json, coursemate/store.json');
+    expect(result.stderr).toContain(
+      'coursemate/store.json state "SHIPPED" is not an App Store version state'
+    );
+    expect(result.stderr).toContain('1 of 2 store file(s) failed their checks: coursemate/store.json');
   });
 });

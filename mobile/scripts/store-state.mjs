@@ -10,11 +10,20 @@
  * keywords is compared with store.json's; and the scheduled job reads the same
  * file and asks Apple whether it is still true.
  *
- *   node scripts/store-state.mjs                 # check the record and the listing block
- *   node scripts/store-state.mjs --write         # rewrite the listing block from store.json
- *   node scripts/store-state.mjs --verify-live   # ask App Store Connect and compare
- *   node scripts/store-state.mjs --github-env    # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
- *   node scripts/store-state.mjs --handoff       # print the copy each App Store Connect field needs
+ *   node scripts/store-state.mjs                      # check the record and the listing block
+ *   node scripts/store-state.mjs --write              # rewrite the listing block from store.json
+ *   node scripts/store-state.mjs --verify-live        # ask App Store Connect and compare
+ *   node scripts/store-state.mjs --all --verify-live  # every app's store file, compared in turn
+ *   node scripts/store-state.mjs --store <file>       # another app's file (default store.json)
+ *   node scripts/store-state.mjs --github-env         # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
+ *   node scripts/store-state.mjs --handoff            # print the copy each App Store Connect field needs
+ *
+ * `--store` checks another app's file in this repository (`coursemate/store.json`,
+ * `zapit/store.json`): an id those files carry is compared with Apple's, and one
+ * they leave out is not a claim, so it is not compared. Their listing copy lives
+ * in their own repository and is held to the file by tests/listing-copy.test.mjs,
+ * so only the version record is compared with App Store Connect here. `--all`
+ * runs this script once per file, which is what the scheduled job does.
  *
  * The record check also holds the Pro subscriptions' copy to Apple's 45 and 55
  * characters, so copy the hand-off prints is copy Apple will take.
@@ -34,9 +43,10 @@
  * ever issues GETs: this file cannot change anything at Apple.
  */
 
+import { spawnSync } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync, writeFileSync, writeSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const API = 'https://api.appstoreconnect.apple.com';
@@ -53,6 +63,7 @@ const WRITE = has('--write');
 const VERIFY_LIVE = has('--verify-live');
 const GITHUB_ENV = has('--github-env');
 const PRINT_HANDOFF = has('--handoff');
+const ALL = has('--all');
 const SUMMARY = value('--summary');
 
 /** The App Store states a version can be in, as App Store Connect spells them. */
@@ -107,52 +118,101 @@ function warn(line) {
 }
 
 const ROOT = repoRoot();
-const STORE_PATH = join(ROOT, 'store.json');
+const STORE_FILE = (value('--store') || 'store.json').trim();
+const STORE_PATH = resolve(ROOT, STORE_FILE);
+/** The file as a reader names it: `store.json` or `coursemate/store.json`. */
+const STORE_LABEL = relative(ROOT, STORE_PATH) || STORE_PATH;
+/** This repository's own record: the version job reads its appId, version id and
+ *  build from it, so it has to carry all of them, and its listing block is here. */
+const OWN_STORE = STORE_LABEL === 'store.json';
 
 function die(message) {
   warn(`::error::${message}`);
   process.exit(1);
 }
 
-if (!existsSync(STORE_PATH)) die(`no store.json at ${STORE_PATH}`);
+/** Every app's store file in the checkout: this repository's own, then one per app
+ *  directory. `--all` checks each in a run of its own, so one app's failure cannot
+ *  stop the next app's check from running. */
+function storeFiles() {
+  const files = ['store.json'];
+  for (const entry of readdirSync(ROOT, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    if (existsSync(join(ROOT, entry.name, 'store.json'))) files.push(`${entry.name}/store.json`);
+  }
+  return files.sort((a, b) =>
+    a === 'store.json' ? -1 : b === 'store.json' ? 1 : a.localeCompare(b)
+  );
+}
+
+if (ALL) {
+  if (value('--store')) die('--all reads every store file; drop --store');
+  const files = storeFiles();
+  say(`checking ${files.length} store file(s): ${files.join(', ')}`);
+  const failed = [];
+  for (const file of files) {
+    const flags = ['--store', file];
+    if (VERIFY_LIVE) flags.push('--verify-live');
+    if (SUMMARY) flags.push('--summary', SUMMARY);
+    // The child is this same script, so each file is checked by the code a
+    // single-file run uses. --import flags travel with the parent's execArgv, or a
+    // test's stand-in App Store Connect would be lost and the child reach Apple.
+    const result = spawnSync(
+      process.execPath,
+      [...process.execArgv, fileURLToPath(import.meta.url), ...flags],
+      { stdio: 'inherit' }
+    );
+    if (result.status !== 0) failed.push(file);
+  }
+  if (failed.length) {
+    die(`${failed.length} of ${files.length} store file(s) failed their checks: ${failed.join(', ')}`);
+  }
+  say(`all ${files.length} store file(s) pass`);
+  process.exit(0);
+}
+
+if (!existsSync(STORE_PATH)) die(`no ${STORE_LABEL} at ${STORE_PATH}`);
 let store;
 try {
   store = JSON.parse(readFileSync(STORE_PATH, 'utf8'));
 } catch (err) {
-  die(`store.json is not valid JSON: ${err.message}`);
+  die(`${STORE_LABEL} is not valid JSON: ${err.message}`);
 }
 
 // ---------------------------------------------------------------- the record
 
-// versionId and whatsNew are optional: the version is always resolved from
-// `version`, and a version that carries no release notes has nothing to record.
-const REQUIRED = ['app', 'appId', 'bundleId', 'version', 'build', 'state', 'listingDoc'];
+// Every verified file has to name the app and the version it is a record of.
+const REQUIRED = ['app', 'bundleId', 'version', 'platform'];
+// This repository's own file also carries what the version job reads from it with
+// --github-env. Another app's file records whatever its release plan recorded, and
+// a field it leaves out is not a claim about Apple.
+const REQUIRED_OWN = ['appId', 'build', 'state', 'listingDoc'];
 
 function checkRecord() {
   const problems = [];
-  for (const key of REQUIRED) {
+  for (const key of [...REQUIRED, ...(OWN_STORE ? REQUIRED_OWN : [])]) {
     if (store[key] === undefined || store[key] === null || store[key] === '') {
-      problems.push(`store.json is missing "${key}"`);
+      problems.push(`${STORE_LABEL} is missing "${key}"`);
     }
   }
   if (store.platform && store.platform !== 'IOS') {
-    problems.push(`store.json says platform ${store.platform}; this job reads the IOS version list`);
+    problems.push(`${STORE_LABEL} says platform ${store.platform}; this job reads the IOS version list`);
   }
   if (store.version && !/^\d+(\.\d+){0,2}$/.test(String(store.version))) {
-    problems.push(`store.json version "${store.version}" is not a version string like 1.1 or 1.0.0`);
+    problems.push(`${STORE_LABEL} version "${store.version}" is not a version string like 1.1 or 1.0.0`);
   }
   if (store.build && !/^\d+$/.test(String(store.build))) {
-    problems.push(`store.json build "${store.build}" is not a build number`);
+    problems.push(`${STORE_LABEL} build "${store.build}" is not a build number`);
   }
   if (store.state && !STATES.includes(store.state)) {
-    problems.push(`store.json state "${store.state}" is not an App Store version state (${STATES.join(', ')})`);
+    problems.push(`${STORE_LABEL} state "${store.state}" is not an App Store version state (${STATES.join(', ')})`);
   }
   if (store.notes !== undefined && typeof store.notes !== 'string') {
-    problems.push('store.json "notes" must be a string');
+    problems.push(`${STORE_LABEL} "notes" must be a string`);
   }
   for (const [key, max] of Object.entries(LIMITS)) {
     if (typeof store[key] === 'string' && store[key].length > max) {
-      problems.push(`store.json ${key} is ${store[key].length} characters; App Store Connect allows ${max}`);
+      problems.push(`${STORE_LABEL} ${key} is ${store[key].length} characters; App Store Connect allows ${max}`);
     }
   }
   // Apple takes the keywords as a comma-separated list with no spaces at all, so
@@ -160,7 +220,7 @@ function checkRecord() {
   // limit above does not catch it: a spaced list can still fit in 100 characters.
   if (typeof store.keywords === 'string' && /\s/.test(store.keywords)) {
     problems.push(
-      'store.json keywords hold whitespace; App Store Connect wants them comma ' +
+      `${STORE_LABEL} keywords hold whitespace; App Store Connect wants them comma ` +
         'separated with no spaces'
     );
   }
@@ -176,7 +236,7 @@ function checkRecord() {
         const copy = product?.[key];
         if (typeof copy === 'string' && copy.length > max) {
           problems.push(
-            `store.json's ${id} ${key} is ${copy.length} characters; ` +
+            `${STORE_LABEL}'s ${id} ${key} is ${copy.length} characters; ` +
               `App Store Connect allows ${max}`
           );
         }
@@ -227,6 +287,21 @@ function readListing() {
  */
 function checkListing() {
   const problems = [];
+  // Another app's listing document lives in that app's repository (zapit's
+  // mobile/APP-STORE-LISTING.md, coursemate-ios's docs/APP-STORE-LISTING.md), so
+  // this checkout holds no block to compare: tests/listing-copy.test.mjs is what
+  // holds that copy to this file.
+  if (!store.listingDoc) {
+    if (store.listing?.repo) {
+      say(
+        `${STORE_LABEL}: the listing is ${store.listing.repo}'s ${store.listing.path}, ` +
+          'held to this file by tests/listing-copy.test.mjs rather than by a block here'
+      );
+      return problems;
+    }
+    problems.push(`${STORE_LABEL} names no listingDoc, so its listing copy cannot be compared`);
+    return problems;
+  }
   const { path, body } = readListing();
 
   if (path.endsWith('.json')) {
@@ -397,6 +472,19 @@ async function get(path) {
   return body;
 }
 
+/** The app to compare: the id the file gives, or the one Apple holds for its bundle
+ *  id — another app's file carries no appId, exactly as the release job expects.
+ *  Null means Apple holds no such app, which is a finding, not a crash. */
+async function resolveApp() {
+  if (store.appId) return String(store.appId);
+  const bundle = String(store.bundleId || '').trim();
+  if (!bundle) return null;
+  const found = await get(
+    `/v1/apps?filter[bundleId]=${encodeURIComponent(bundle)}&fields[apps]=bundleId&limit=5`
+  );
+  return (found?.data || [])[0]?.id || null;
+}
+
 /** Where App Store Connect keeps each copy field: the subtitle is set on the app
  *  information, the other four on the version's localization. */
 const VERSION_COPY = ['description', 'promotionalText', 'whatsNew', 'keywords'];
@@ -441,7 +529,7 @@ function reportSubscriptionCopy(problems, id, where, field, held, wanted) {
  * show, so Apple rejects the metadata when either is missing or too long, and the
  * copy is checked against store.json's wording rather than only its length.
  */
-async function checkLiveSubscriptions(locale) {
+async function checkLiveSubscriptions(appId, locale) {
   const problems = [];
   const ids = proProductIds();
   if (!ids.length) {
@@ -451,7 +539,7 @@ async function checkLiveSubscriptions(locale) {
     return problems;
   }
   const groups = await get(
-    `/v1/apps/${store.appId}/subscriptionGroups?include=subscriptions` +
+    `/v1/apps/${appId}/subscriptionGroups?include=subscriptions` +
       '&fields[subscriptionGroups]=referenceName&fields[subscriptions]=name,productId,state' +
       '&limit=50&limit[subscriptions]=50'
   );
@@ -546,7 +634,7 @@ function reportCopy(problems, key, held, where) {
  * exist yet, or a field left empty, is a mismatch rather than a pass: the copy in
  * store.json is not live until it has been pasted in.
  */
-async function checkLiveCopy(versionId) {
+async function checkLiveCopy(appId, versionId) {
   const problems = [];
   const locale = store.locale || 'en-US';
   const localizations = await get(
@@ -564,7 +652,7 @@ async function checkLiveCopy(versionId) {
   }
 
   const infos = await get(
-    `/v1/apps/${store.appId}/appInfos?include=appInfoLocalizations` +
+    `/v1/apps/${appId}/appInfos?include=appInfoLocalizations` +
       `&fields[appInfoLocalizations]=locale,${APP_INFO_COPY.join(',')}&limit=10`
   );
   const info = (infos?.included || []).find(
@@ -586,8 +674,15 @@ async function checkLive() {
     die('ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY are all needed to read App Store Connect');
   }
   const problems = [];
+  const appId = await resolveApp();
+  if (!appId) {
+    problems.push(
+      `App Store Connect holds no app for ${STORE_LABEL}'s bundle id ${store.bundleId}`
+    );
+    return problems;
+  }
   const list = await get(
-    `/v1/apps/${store.appId}/appStoreVersions?filter[platform]=IOS` +
+    `/v1/apps/${appId}/appStoreVersions?filter[platform]=IOS` +
       '&fields[appStoreVersions]=versionString,appStoreState&limit=50'
   );
   const versions = list?.data || [];
@@ -605,19 +700,36 @@ async function checkLive() {
     const state = detail.data.attributes.appStoreState;
     const build = detail.included?.find((i) => i.type === 'builds')?.attributes.version ?? 'none';
     say(`read back ${store.version} (${mine.id}): ${state}, build ${build}`);
-    if (state !== store.state) {
-      problems.push(`store.json says ${store.version} is ${store.state}; Apple says ${state}`);
+    // Only a field the file records is compared: another app's file may not have
+    // reached a build or a state yet, and a field it leaves out claims nothing.
+    if (store.state && state !== store.state) {
+      problems.push(`${STORE_LABEL} says ${store.version} is ${store.state}; Apple says ${state}`);
     }
-    if (build !== String(store.build)) {
-      problems.push(`store.json says ${store.version} is on build ${store.build}; Apple has build ${build} attached`);
+    if (store.build && build !== String(store.build)) {
+      problems.push(
+        `${STORE_LABEL} says ${store.version} is on build ${store.build}; Apple has build ${build} attached`
+      );
     }
     if (store.versionId && mine.id !== store.versionId) {
-      problems.push(`store.json pins version id ${store.versionId}; Apple has ${mine.id} for ${store.version}`);
+      problems.push(
+        `${STORE_LABEL} pins version id ${store.versionId}; Apple has ${mine.id} for ${store.version}`
+      );
     }
-    problems.push(...(await checkLiveCopy(mine.id)));
+    if (OWN_STORE) {
+      problems.push(...(await checkLiveCopy(appId, mine.id)));
+    } else {
+      say(
+        `${STORE_LABEL} records a version, so its version record is compared; its ` +
+          'listing copy is held to it by tests/listing-copy.test.mjs'
+      );
+    }
   }
 
-  problems.push(...(await checkLiveSubscriptions(store.locale || 'en-US')));
+  if (Array.isArray(store.subscriptions)) {
+    problems.push(...(await checkLiveSubscriptions(appId, store.locale || 'en-US')));
+  } else {
+    say(`${STORE_LABEL} records no subscriptions, so there are none to compare`);
+  }
 
   const newest = [...versions].sort((a, b) =>
     newer(a.attributes.versionString, b.attributes.versionString)
@@ -728,6 +840,9 @@ if (PRINT_HANDOFF) {
 }
 
 if (GITHUB_ENV) {
+  if (!OWN_STORE) {
+    die(`--github-env prints this repository's version job values, which only store.json carries`);
+  }
   const lines = checkRecord();
   if (lines.length) die(lines.join('; '));
   process.stdout.write(`APP_ID=${store.appId}\nVERSION_ID=${store.versionId}\nBUILD_NUMBER=${store.build}\n`);
@@ -735,6 +850,7 @@ if (GITHUB_ENV) {
 }
 
 if (WRITE) {
+  if (!OWN_STORE) die(`--write regenerates this repository's listing block; ${STORE_LABEL} has none`);
   const problems = checkRecord();
   if (problems.length) die(problems.join('; '));
   writeListingBlock();
@@ -748,8 +864,10 @@ if (!VERIFY_LIVE) {
     for (const problem of problems) warn(`::error::${problem}`);
     process.exit(1);
   }
+  const against = store.listingDoc ? ` and ${store.listingDoc}` : '';
   say(
-    `store.json and ${store.listingDoc} agree: ${store.app} ${store.version} (build ${store.build}) is ${store.state}`
+    `${STORE_LABEL}${against} ${against ? 'agree' : 'agrees'}: ${store.app} ${store.version} ` +
+      `(build ${store.build ?? 'not recorded'}) is ${store.state ?? 'recorded without a state'}`
   );
   process.exit(0);
 }
@@ -760,8 +878,9 @@ summary([
   `# Store state — ${store.app}`,
   '',
   all.length
-    ? `store.json no longer matches what App Store Connect holds for **${store.app}**. Nothing was written; update \`store.json\` (and the listing block) to match.`
-    : `store.json agrees with App Store Connect: **${store.version}** (build ${store.build}) is \`${store.state}\`.`,
+    ? `${STORE_LABEL} no longer matches what App Store Connect holds for **${store.app}**. Nothing was written; update \`${STORE_LABEL}\` to match.`
+    : `${STORE_LABEL} agrees with App Store Connect: **${store.version}** ` +
+      `(build ${store.build ?? 'not recorded'}) is \`${store.state ?? 'recorded without a state'}\`.`,
   ...(all.length ? ['', ...all.map((p) => `- ${p}`)] : []),
   '',
 ]);
