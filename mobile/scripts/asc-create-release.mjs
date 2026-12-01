@@ -183,6 +183,28 @@ async function call(path, init = {}) {
   return body;
 }
 
+/** One request that reports Apple's answer instead of exiting on it, for the
+ *  calls whose failure has a UI workaround worth naming. */
+async function callSafe(path, init = {}) {
+  const url = path.startsWith('http') ? path : `${API}${path}`;
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${bearer()}`,
+      'Content-Type': 'application/json',
+      ...(init.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  return { ok: res.ok, status: res.status, body };
+}
+
 /** Every page of a list endpoint, with the side-loaded resources kept on
  *  `included`: a price row names its price point by id, and only `included`
  *  carries what that point charges. */
@@ -461,6 +483,68 @@ if (group) {
   record('subscriptions', 'group', 'created', `${group.id} "${GROUP_REFERENCE}"`);
 }
 
+/** Availability is its own record, not a field on the subscription — a create
+ *  that sends availableInAllTerritories is refused with
+ *  ENTITY_ERROR.ATTRIBUTE.UNKNOWN — and a product with no availability cannot be
+ *  submitted. One covering every territory is created when there is none. The
+ *  endpoint is deprecated in favour of subscription plan availability, so a
+ *  refusal is reported as the one UI step it costs instead of failing a run whose
+ *  records are already made. */
+async function ensureAvailability(subscriptionId, label) {
+  const current = await callSafe(
+    `/v1/subscriptions/${subscriptionId}/subscriptionAvailability` +
+      '?fields[subscriptionAvailabilities]=availableInNewTerritories'
+  );
+  if (current.ok && current.body?.data) {
+    record(
+      'subscription availability',
+      label,
+      'unchanged',
+      current.body.data.attributes?.availableInNewTerritories ? 'every territory' : 'set'
+    );
+    return;
+  }
+  if (!current.ok && current.status !== 404) {
+    record(
+      'subscription availability',
+      label,
+      'differs',
+      `Apple answered ${current.status} reading it; set availability on the Subscription page`
+    );
+    return;
+  }
+  if (DRY) {
+    record('subscription availability', label, 'would-create', 'every territory');
+    return;
+  }
+  const territories = await getAll('/v1/territories?fields[territories]=currency&limit=200');
+  const created = await callSafe('/v1/subscriptionAvailabilities', {
+    method: 'POST',
+    body: JSON.stringify({
+      data: {
+        type: 'subscriptionAvailabilities',
+        attributes: { availableInNewTerritories: true },
+        relationships: {
+          subscription: { data: { type: 'subscriptions', id: subscriptionId } },
+          availableTerritories: {
+            data: territories.map((row) => ({ type: 'territories', id: row.id })),
+          },
+        },
+      },
+    }),
+  });
+  if (!created.ok) {
+    record(
+      'subscription availability',
+      label,
+      'differs',
+      `Apple refused the availability write (${created.status}); set it on the Subscription page and rerun`
+    );
+    return;
+  }
+  record('subscription availability', label, 'created', `${territories.length} territories`);
+}
+
 for (const product of products) {
   const label = product.productId;
   let existing = groupSubscriptions.find((row) => row.attributes?.productId === label) || null;
@@ -468,6 +552,7 @@ for (const product of products) {
   if (!existing) {
     if (DRY) {
       record('subscription', label, 'would-create', `${product.period} at $${product.usPrice}`);
+      record('subscription availability', label, 'would-create', 'every territory');
       record('subscription copy', label, 'would-create', `${LOCALE} display name and description`);
       record('subscription price', label, 'would-create', `$${product.usPrice} USA`);
       continue;
@@ -484,7 +569,6 @@ for (const product of products) {
             subscriptionPeriod: product.period,
             familySharable: false,
             groupLevel: product.groupLevel,
-            availableInAllTerritories: true,
           },
           relationships: { group: { data: { type: 'subscriptionGroups', id: group.id } } },
         },
@@ -525,6 +609,8 @@ for (const product of products) {
       );
     }
   }
+
+  await ensureAvailability(existing.id, label);
 
   // The localized name and description are what the paywall and the product page
   // show, and Apple refuses a submission without them for every locale.

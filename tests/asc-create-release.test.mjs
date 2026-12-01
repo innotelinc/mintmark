@@ -65,6 +65,7 @@ const state = {
   subscriptions: {},
   subLocs: {},
   prices: {},
+  avail: {},
   seq: 0,
 };
 if (existsSync(STATE_FILE)) Object.assign(state, JSON.parse(readFileSync(STATE_FILE, 'utf8')));
@@ -154,6 +155,30 @@ globalThis.fetch = async (url, init = {}) => {
       if (row) Object.assign(row.attributes, body.data.attributes);
     }
     return reply({ data: { id: parts[2] } });
+  }
+  if (parts[1] === 'subscriptions' && parts[3] === 'subscriptionAvailability') {
+    const set = state.avail[parts[2]];
+    if (!set) return reply({ data: null }, 404);
+    return reply({
+      data: { type: 'subscriptionAvailabilities', id: set.id, attributes: { availableInNewTerritories: true } },
+    });
+  }
+  if (parts[1] === 'territories') {
+    return reply({
+      data: [
+        { id: 'USA', type: 'territories' },
+        { id: 'GBR', type: 'territories' },
+      ],
+      links: {},
+    });
+  }
+  if (u.pathname === '/v1/subscriptionAvailabilities' && method === 'POST') {
+    const subId = body.data.relationships.subscription.data.id;
+    state.avail[subId] = {
+      id: nextId('sa'),
+      territories: body.data.relationships.availableTerritories.data.length,
+    };
+    return reply({ data: { id: state.avail[subId].id } }, 201);
   }
   if (parts[1] === 'subscriptions' && parts[3] === 'pricePoints') {
     return reply({
@@ -262,9 +287,11 @@ describe('creating the 1.2 records', () => {
       'POST /v1/appStoreVersions/:id/appStoreVersionLocalizations',
       'POST /v1/subscriptionGroups',
       'POST /v1/subscriptions',
+      'POST /v1/subscriptionAvailabilities',
       'POST /v1/subscriptions/:id/subscriptionLocalizations',
       'POST /v1/subscriptionPrices',
       'POST /v1/subscriptions',
+      'POST /v1/subscriptionAvailabilities',
       'POST /v1/subscriptions/:id/subscriptionLocalizations',
       'POST /v1/subscriptionPrices',
     ]);
@@ -286,6 +313,10 @@ describe('creating the 1.2 records', () => {
     for (const product of products) {
       expect(account.subLocs[product.id]).toHaveLength(1);
       expect(account.prices[product.id]).toHaveLength(1);
+      // Availability is its own record: a create carrying it was refused by the
+      // live API with ENTITY_ERROR.ATTRIBUTE.UNKNOWN.
+      expect(account.avail[product.id].territories).toBe(2);
+      expect(product.attributes.availableInAllTerritories).toBeUndefined();
     }
   });
 
