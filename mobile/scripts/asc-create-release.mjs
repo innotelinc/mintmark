@@ -449,6 +449,9 @@ if (version) {
 
 const versionId = version?.id || null;
 const versionState = version?.attributes?.appStoreState || null;
+// The build Apple has attached to this version, read back below: the store file
+// records this, not the newest build in TestFlight.
+let attachedBuild = null;
 const editable = versionState === null || EDITABLE_STATES.includes(versionState);
 
 if (version && version.attributes.releaseType && version.attributes.releaseType !== 'AFTER_APPROVAL') {
@@ -1132,11 +1135,22 @@ console.log('');
 console.log('=== what App Store Connect holds ===');
 if (versionId) {
   const after = await call(
-    `/v1/appStoreVersions/${versionId}?fields[appStoreVersions]=versionString,appStoreState,releaseType`
+    `/v1/appStoreVersions/${versionId}?include=build` +
+      '&fields[appStoreVersions]=versionString,appStoreState,releaseType' +
+      '&fields[builds]=version,processingState'
   );
+  const attached = after.included?.find((row) => row.type === 'builds');
+  attachedBuild = attached?.attributes?.version ?? null;
   console.log(
     `version ${after.data.attributes.versionString}: ${after.data.id}, ${after.data.attributes.appStoreState}, ` +
       `releases ${after.data.attributes.releaseType === 'AFTER_APPROVAL' ? 'after approval' : after.data.attributes.releaseType}`
+  );
+  // The build is the one Apple has attached to this version, which is what the
+  // store file records: a build that exists in TestFlight is not on the version
+  // until it is attached, so reporting one as the other is how a release plan
+  // comes to claim a version is ready to submit when it is not.
+  console.log(
+    `attached build: ${attached ? `${attached.attributes.version} (${attached.attributes.processingState})` : 'none'}`
   );
 }
 for (const product of products) {
@@ -1149,11 +1163,15 @@ for (const product of products) {
 
 // --------------------------------------------------------------- what's next
 
-if (versionId) {
+if (versionId && !(STORE.versionId && STORE.build && STORE.state)) {
   nextSteps.push(
     `the store file still has no versionId, build or state for ${VERSION}: add ` +
-      `"versionId": "${versionId}", "state": "${versionState || '<the state above>'}" once a ` +
-      'TestFlight run has uploaded the build, then run `node mobile/scripts/store-state.mjs --write`.'
+      `"versionId": "${versionId}", "state": "${versionState || '<the state above>'}"` +
+      (attachedBuild ? `, "build": "${attachedBuild}"` : '') +
+      (attachedBuild
+        ? ', then run `node mobile/scripts/store-state.mjs --write`.'
+        : ' once a TestFlight build is attached to this version, then run ' +
+          '`node mobile/scripts/store-state.mjs --write`.')
   );
 }
 nextSteps.push(
