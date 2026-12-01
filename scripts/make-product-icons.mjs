@@ -363,6 +363,22 @@ function render(size, icon) {
   return pixels
 }
 
+// --render <app> <size> <path> draws one size of one app, for an asset catalogue
+// that wants 20, 29, 40, 60, 76 or 167 pixels as well as the store's 1024.
+const renderAt = process.argv.indexOf('--render')
+if (renderAt > 0) {
+  const app = process.argv[renderAt + 1]
+  const size = Number(process.argv[renderAt + 2])
+  const path = process.argv[renderAt + 3]
+  const icon = ICONS[app]
+  if (!icon || !Number.isFinite(size) || !path) {
+    console.error('usage: --render <app> <size> <path>')
+    process.exit(1)
+  }
+  writeFileSync(path, encodePng(size, render(size, icon)))
+  process.exit(0)
+}
+
 for (const [app, icon] of Object.entries(ICONS)) {
   const dir = join(out, app)
   mkdirSync(dir, { recursive: true })
