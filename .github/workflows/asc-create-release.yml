@@ -14,6 +14,10 @@ name: Create the release record
 # Apple holds with different values — a reworded listing or a different price is a
 # decision for App Store Connect, not something this job should overwrite.
 #
+# Before any of that it reserves the app's bundle identifier in the portal from
+# store.json's bundleId — the one part of registering an app the API can do, and
+# idempotent, so a rerun only reads it.
+#
 # Nothing is submitted for review, nothing is deleted, and it writes no build
 # numbers: .github/workflows/asc-attach-build.yml attaches the TestFlight build
 # and writes What's New once one exists. It also leaves these to the UI because
@@ -79,6 +83,22 @@ jobs:
             echo "::error::Missing repository secret(s):$missing."
             exit 1
           fi
+
+      # Reserving the identifier is the one part of registering an app the API can
+      # do; the app record itself is still a UI step for an Admin or Account Holder.
+      # It runs first because a version cannot point at an app whose identifier the
+      # portal does not hold. A refusal is a note, not a failure: the records this
+      # job exists for must not be lost to a key that may not manage identifiers.
+      - name: Reserve the app's bundle identifier
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          bundle="$(node -e "const fs = require('node:fs'); const file = '../' + (process.env.STORE_FILE || 'store.json'); process.stdout.write(JSON.parse(fs.readFileSync(file, 'utf8')).bundleId || '')")"
+          if [ -z "$bundle" ]; then
+            echo "::notice::the store file names no bundleId, so there is no identifier to reserve"
+            exit 0
+          fi
+          node scripts/asc-register-bundle.mjs --bundle "$bundle" --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Create what is missing
         working-directory: mobile

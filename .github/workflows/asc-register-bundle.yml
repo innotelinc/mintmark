@@ -1,0 +1,81 @@
+name: Reserve a bundle identifier
+
+# Dispatch-only: reserves one bundle identifier in the Apple Developer portal
+# through the App Store Connect API, which is the only part of registering an app
+# a job can do. An app record still has to be created in App Store Connect by an
+# Admin or Account Holder — POST /v1/apps does not exist.
+#
+# It exists because registration used to be a portal step nobody recorded: the
+# identifier is looked up first, so dispatching it again reports the identifier
+# unchanged and writes nothing, and a refusal (a key without Certificates,
+# Identifiers & Profiles access) is printed with the portal step it costs.
+#
+# Pass the app's own identifier. This workflow lives in mintmark but is not tied to
+# it: the same team's other apps are reserved from here until they have a project
+# of their own to run this in.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: Bundle identifier to reserve (e.g. tech.innotel.zapit)
+        type: string
+        required: true
+      bundle_name:
+        description: Label the portal shows for it (defaults to the identifier's last label)
+        type: string
+        default: ''
+      dry_run:
+        description: Report what it would reserve without writing to the portal
+        type: boolean
+        default: false
+
+concurrency:
+  group: reserve-bundle-${{ inputs.bundle_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reserve:
+    name: Reserve ${{ inputs.bundle_id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      BUNDLE_ID: ${{ inputs.bundle_id }}
+      BUNDLE_NAME: ${{ inputs.bundle_name }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the credentials are present
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$ASC_KEY_ID" ] && missing="$missing ASC_KEY_ID"
+          [ -z "$ASC_ISSUER_ID" ] && missing="$missing ASC_ISSUER_ID"
+          [ -z "$ASC_PRIVATE_KEY" ] && missing="$missing ASC_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing."
+            exit 1
+          fi
+
+      - name: Reserve the identifier
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          args=(--bundle "$BUNDLE_ID" --summary "$GITHUB_STEP_SUMMARY" --fail-on-refusal)
+          [ -n "$BUNDLE_NAME" ] && args+=(--name "$BUNDLE_NAME")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--plan)
+            echo "dry run: nothing will be written to the portal"
+          fi
+          node scripts/asc-register-bundle.mjs "${args[@]}"
