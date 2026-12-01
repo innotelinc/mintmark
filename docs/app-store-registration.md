@@ -41,15 +41,15 @@ Only an app with an Xcode project is worth reserving, so nothing else has been �
 and CourseMate's release job then reserved `us.innotel.coursemate`, which reads
 back as `FJ8GT34M7C "COURSEMATE", UNIVERSAL`, reported by the run as `UNCHANGED`.
 
-**One app had listing copy to transcribe, and the rest did not.** ZAPIT's
-`mobile/APP-STORE-LISTING.md` holds its listing and privacy answers, so
-`zapit/store.json` is that document, unrewritten. CourseMate appears to have a
-listing until you look: `coursemate-ios` carries `README.md`, `web/landing/index.html`
-and `docs/release.md`, and `innotelinc/coursemate` only `docs/stack.md` — no
-subtitle, keywords or description anywhere — so `coursemate/store.json` is
-written here from the app's own material (the landing page's headline and feature
-rows, README's frame and audio budgets, grading and review) and needs a read
-before it is pasted into App Store Connect. KAIRO, TELNO, ASTERISK and INNOTEL
+**Only ZAPIT had listing copy to transcribe.** Its `mobile/APP-STORE-LISTING.md`
+holds the listing and the privacy answers, so `zapit/store.json` is that document,
+unrewritten. CourseMate had no listing — `coursemate-ios` carried `README.md`,
+`web/landing/index.html` and `docs/release.md`, and `innotelinc/coursemate` only
+`docs/stack.md` — so `coursemate/store.json` was written from that material, and
+`coursemate-ios` now carries `docs/APP-STORE-LISTING.md` holding the same subtitle,
+keywords, promotional text and description. That page says on its face that the
+copy was written rather than transcribed, and needs an owner's read before a
+release writes it at Apple. KAIRO, TELNO, ASTERISK and INNOTEL
 have no App Store copy at all, only web pages selling a web product, so no store
 file was invented for them. Mintmark's is the repository's own `store.json` at
 the root, and it is the only one with a generated listing block behind it.
