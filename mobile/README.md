@@ -56,14 +56,28 @@ gh secret set ASC_KEY_ID        --body "KEYID"
 gh secret set ASC_ISSUER_ID     --body "ISSUER-UUID"
 gh secret set ASC_PRIVATE_KEY   < AuthKey_XXXXXXXXXX.p8
 
-gh variable set MINTMARK_API_URL --body "https://your-worker.workers.dev"
+gh variable set MINTMARK_API_URL --body "https://mint.innotel.tech"
 ```
 
-`MINTMARK_API_URL` must be a live `https` origin: the address is compiled into
-the app and the workflow verifies it reached the JavaScript bundle. If it is
-unset the build still runs and uploads, and testers are asked for a server
-address on first launch — which is how to get a build onto TestFlight before the
-Worker is deployed.
+`MINTMARK_API_URL` is **`https://mint.innotel.tech`** — the live origin the
+web app already serves from. This deployment is not on `*.workers.dev`: the
+Worker runs from the compose stack in `compose.selfhost.yml` on
+`192.168.1.113:8930`, and the estate's NPM edge fronts it on proxy host 325
+with the Let's Encrypt certificate for `mint.innotel.tech` (RUNBOOK.md,
+docs/stack.md). There is no `workers.dev` address for this app to use — a
+`*.workers.dev` URL reaches no part of this deployment, and no such
+placeholder is left in the repository. The same origin is pinned in
+`src/worker/http.ts` (`PUBLIC_ORIGINS`), in `mintmark-screenshots.yml`, and in
+`SCREENSHOTS.md`, which is why TestFlight builds and the App Store screenshots
+talk to the same server.
+
+It must be a live `https` origin, written as a bare origin — no trailing slash,
+no `/api`, no path: the address is compiled into the app and the workflow checks
+both the scheme and that the value reached `main.jsbundle`. If it is unset the
+build still runs and uploads, and testers are asked for a server address on
+first launch — which is how to get a build onto TestFlight before the Worker is
+deployed. A build pointed at the wrong server is recoverable without a rebuild:
+the app's Admin screen overrides it on the device.
 
 ### 3. Build
 

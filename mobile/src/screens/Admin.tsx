@@ -125,7 +125,7 @@ export function Admin({ onBack }: { onBack: () => void }) {
         <Field
           value={serverDraft}
           onChangeText={setServerDraft}
-          placeholder="https://mintmark.example.workers.dev"
+          placeholder="https://mint.innotel.tech"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"

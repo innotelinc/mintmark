@@ -19,7 +19,8 @@ name: Mintmark iOS TestFlight
 # ever starts happening.
 #
 # Repository variable:
-#   MINTMARK_API_URL  the deployed Worker origin, e.g. https://mintmark.example.workers.dev
+#   MINTMARK_API_URL  the live Worker origin, https://mint.innotel.tech (the compose
+#                     stack behind the estate's NPM edge, not a workers.dev hostname)
 #                     (baked into the app, so it must be https and live)
 #
 # One-time, in App Store Connect: an app record with bundle id

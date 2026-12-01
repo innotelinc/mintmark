@@ -37,7 +37,7 @@ export function ServerSetup({ onSaved }: { onSaved: (base: string) => void }) {
           <Field
             value={value}
             onChangeText={setValue}
-            placeholder="https://mintmark.example.workers.dev"
+            placeholder="https://mint.innotel.tech"
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"

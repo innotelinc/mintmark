@@ -12,7 +12,7 @@ let apiBase = DEFAULT_API_BASE
 
 const clean = (value: string) => value.trim().replace(/\/+$/, '')
 
-/** The base URL without a trailing slash, e.g. https://mintmark.example.workers.dev */
+/** The base URL without a trailing slash, e.g. https://mint.innotel.tech */
 export const getApiBase = () => apiBase
 
 /** Reads the override a tester saved on the Admin screen, if any. */
