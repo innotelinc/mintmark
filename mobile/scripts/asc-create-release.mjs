@@ -79,7 +79,7 @@ if (!APP) die('store.json has no appId, so there is no app to create records und
 if (!VERSION) die('store.json has no version, and VERSION_STRING was not given');
 
 /** App Store Connect's limits for a subscription's localized copy. */
-const SUBSCRIPTION_LIMITS = { displayName: 45, description: 80 };
+const SUBSCRIPTION_LIMITS = { displayName: 45, description: 55 };
 
 /** The premium decision docs/premium.md records: the internal reference name, the
  *  duration and the US starting price for each product id. The localized copy and

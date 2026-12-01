@@ -351,7 +351,7 @@ describe("the listing's copies of store.json", () => {
     );
   });
 
-  it("fails when a Pro description is over App Store Connect's 80 characters", () => {
+  it("fails when a Pro description is over App Store Connect's 55 characters", () => {
     const { root, copy } = checkoutWithSubscription(
       'us.inotel.mintmark.pro.yearly',
       'description',
@@ -359,12 +359,12 @@ describe("the listing's copies of store.json", () => {
     );
     const result = run(root);
 
-    expect(copy.length).toBeGreaterThan(80);
+    expect(copy.length).toBeGreaterThan(55);
     expect(result.status).not.toBe(0);
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain(
       `store.json's us.inotel.mintmark.pro.yearly description is ${copy.length} ` +
-        'characters; App Store Connect allows 80'
+        'characters; App Store Connect allows 55'
     );
   });
 
@@ -411,14 +411,14 @@ describe('the App Store Connect hand-off', () => {
     expect(result.status).toBe(0);
     expect(store.subscriptions).toHaveLength(2);
     for (const product of store.subscriptions) {
-      expect(product.description.length).toBeLessThanOrEqual(80);
+      expect(product.description.length).toBeLessThanOrEqual(55);
       expect(product.displayName.length).toBeLessThanOrEqual(45);
       expect(result.stdout).toContain(`## Subscription ${product.productId}`);
       expect(result.stdout).toContain(
         `### Display Name — ${product.displayName.length} / 45 characters`
       );
       expect(result.stdout).toContain(
-        `### Description — ${product.description.length} / 80 characters`
+        `### Description — ${product.description.length} / 55 characters`
       );
       expect(result.stdout).toContain(`\`\`\`text\n${product.description}\n\`\`\``);
     }
@@ -754,7 +754,7 @@ describe('the read-only comparison with App Store Connect', () => {
     );
   });
 
-  it("fails when a Pro product's description is over 80 characters", () => {
+  it("fails when a Pro product's description is over 55 characters", () => {
     const { root, store } = checkout();
     const description =
       '100 coin appraisals a day instead of 25. Everything else in the app stays free, forever.';
@@ -764,12 +764,12 @@ describe('the read-only comparison with App Store Connect', () => {
       return table;
     });
 
-    expect(description.length).toBeGreaterThan(80);
+    expect(description.length).toBeGreaterThan(55);
     expect(result.status).not.toBe(0);
     expect(result.stderr.match(/::error::/g)).toHaveLength(1);
     expect(result.stderr).toContain(
       `subscription us.inotel.mintmark.pro.monthly's en-US description is ${description.length} ` +
-        'characters; App Store Connect allows 80'
+        'characters; App Store Connect allows 55'
     );
   });
 

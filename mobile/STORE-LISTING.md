@@ -312,8 +312,8 @@ grading, the value range, the collection — is identical on both tiers.
 | `us.inotel.mintmark.pro.monthly` | 1 month | $3.99 | 100 appraisals a day |
 | `us.inotel.mintmark.pro.yearly` | 1 year | $24.99 | 100 appraisals a day |
 
-Both need a localized display name (`Mintmark Pro`), the description `100 coin
-appraisals a day instead of 25. Everything else stays free.`, and a review
+Both need a localized display name (`Mintmark Pro`), the description `100 appraisals
+a day instead of 25. Rest stays free.`, and a review
 screenshot of the paywall. They must be attached to the 1.2 submission, or the
 paywall ships with nothing to buy. No free trial, no introductory offer, no
 lifetime unlock yet.

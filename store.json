@@ -13,12 +13,12 @@
     {
       "productId": "us.inotel.mintmark.pro.monthly",
       "displayName": "Mintmark Pro",
-      "description": "100 coin appraisals a day instead of 25. Everything else stays free."
+      "description": "100 appraisals a day instead of 25. Rest stays free."
     },
     {
       "productId": "us.inotel.mintmark.pro.yearly",
       "displayName": "Mintmark Pro",
-      "description": "100 coin appraisals a day instead of 25. Everything else stays free."
+      "description": "100 appraisals a day instead of 25. Rest stays free."
     }
   ],
   "listingDoc": "mobile/STORE-LISTING.md",

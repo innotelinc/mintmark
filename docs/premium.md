@@ -45,10 +45,10 @@ second entitlement shape), a family plan, and a student price. Each adds review
 surface without adding an appraisal.
 
 For each product, App Store Connect requires a localized display name and
-description (≤ 45 and ≤ 80 characters) and a review screenshot:
+description (≤ 45 and ≤ 55 characters) and a review screenshot:
 
 - Display name: `Mintmark Pro`
-- Description: `100 coin appraisals a day instead of 25. Everything else stays free.`
+- Description: `100 appraisals a day instead of 25. Rest stays free.`
 - Review screenshot: the paywall (`mobile/screenshots` describes how captures are
   produced; a paywall capture needs a sandbox account that owns the products).
 

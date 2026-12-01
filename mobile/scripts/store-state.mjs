@@ -16,7 +16,7 @@
  *   node scripts/store-state.mjs --github-env    # print APP_ID/VERSION_ID/BUILD_NUMBER for $GITHUB_ENV
  *   node scripts/store-state.mjs --handoff       # print the copy each App Store Connect field needs
  *
- * The record check also holds the Pro subscriptions' copy to Apple's 45 and 80
+ * The record check also holds the Pro subscriptions' copy to Apple's 45 and 55
  * characters, so copy the hand-off prints is copy Apple will take.
  *
  * `--verify-live` compares what Apple holds with store.json, field by field: the
@@ -25,7 +25,7 @@
  * localization, and the subtitle on the app information, which is where App Store
  * Connect keeps each one; and the two Mintmark Pro subscriptions, each of which has
  * to be READY_TO_SUBMIT with a display name and description inside Apple's 45 and
- * 80 characters and holding store.json's wording, or 1.2's paywall ships with
+ * 55 characters and holding store.json's wording, or 1.2's paywall ships with
  * nothing to buy or sells it under copy nobody reviewed. A hand-paste that dropped
  * a sentence is then caught by the daily run instead of by a reader of the live
  * listing.
@@ -292,7 +292,7 @@ function scriptPath() {
 
 /** App Store Connect's limits for a subscription's localized copy: the display
  *  name the paywall shows and the description beside it. */
-const SUBSCRIPTION_LIMITS = { displayName: 45, description: 80 };
+const SUBSCRIPTION_LIMITS = { displayName: 45, description: 55 };
 
 /** App Store Connect's character limits for each copy field. */
 const LIMITS = {
