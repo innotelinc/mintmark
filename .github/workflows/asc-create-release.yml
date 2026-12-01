@@ -1,0 +1,86 @@
+name: Create the release record
+
+# Dispatch-only: create the App Store Connect records a release cannot ship
+# without — the version record with store.json's copy, and both Mintmark Pro
+# subscriptions with their localized name, description and US price. Until those
+# exist there is nothing to attach a build to, nothing to submit, and 1.2's
+# paywall would ship with no product to buy.
+#
+# It is idempotent, so running it again is the repair path: every record is looked
+# up before it is created, one that already holds store.json's values is reported
+# unchanged, and a run that stopped halfway resumes instead of creating a second
+# version, group, product or price. The step summary lists every record it looked
+# at with created / updated / unchanged against it, and the run fails on a record
+# Apple holds with different values — a reworded listing or a different price is a
+# decision for App Store Connect, not something this job should overwrite.
+#
+# Nothing is submitted for review, nothing is deleted, and it writes no build
+# numbers: .github/workflows/asc-attach-build.yml attaches the TestFlight build
+# and writes What's New once one exists. It also leaves these to the UI because
+# the API has no supported write for them: the subscription group's localized
+# display name, each product's review screenshot, the app's privacy answers and
+# the App Review notes.
+#
+# The App Store Connect key is the same three secrets the TestFlight and
+# store-state jobs use; APPLE_TEAM_ID is not needed because nothing is signed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version string to create or check instead of the one pinned in store.json (e.g. 1.2)
+        type: string
+        default: ''
+      dry_run:
+        description: Report what it would create without writing to App Store Connect
+        type: boolean
+        default: false
+
+concurrency:
+  group: mintmark-create-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  create:
+    name: Create the version and the Pro products
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      # Empty means store.json's version, which is the one this repository ships.
+      VERSION_STRING: ${{ inputs.version }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the credentials are present
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$ASC_KEY_ID" ] && missing="$missing ASC_KEY_ID"
+          [ -z "$ASC_ISSUER_ID" ] && missing="$missing ASC_ISSUER_ID"
+          [ -z "$ASC_PRIVATE_KEY" ] && missing="$missing ASC_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing."
+            exit 1
+          fi
+
+      - name: Create what is missing
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--plan)
+            echo "dry run: nothing will be written to App Store Connect"
+          fi
+          node scripts/asc-create-release.mjs "${args[@]}" --summary "$GITHUB_STEP_SUMMARY"
