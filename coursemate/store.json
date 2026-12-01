@@ -1,6 +1,11 @@
 {
   "app": "CourseMate",
   "bundleId": "us.innotel.coursemate",
+  "listing": {
+    "repo": "innotelinc/coursemate-ios",
+    "path": "docs/APP-STORE-LISTING.md",
+    "transcribed": false
+  },
   "platform": "IOS",
   "version": "1.0",
   "subtitle": "Answers during any lecture",

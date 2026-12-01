@@ -1,6 +1,11 @@
 {
   "app": "ZAPIT File Transfer",
   "bundleId": "tech.innotel.zapit",
+  "listing": {
+    "repo": "innotelinc/zapit",
+    "path": "mobile/APP-STORE-LISTING.md",
+    "transcribed": true
+  },
   "platform": "IOS",
   "version": "1.0",
   "subtitle": "Send files between devices",
