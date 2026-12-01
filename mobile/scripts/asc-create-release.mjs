@@ -14,6 +14,17 @@
  * estate instead of one copy per app: the file names the app, its version and its
  * copy, and an app with no `subscriptions` array simply has no products to make.
  *
+ * A store file for an app App Store Connect does not hold yet carries no `appId`:
+ * the identifier can be reserved (asc-register-bundle.mjs, which the release job
+ * runs first), but the app record is a portal step, because `POST /v1/apps` does not
+ * exist. There is nothing under it to write to, so `--plan` reports what it would
+ * create once that record exists and stops, and a write run names the one step that
+ * unblocks it.
+ *
+ * `supportUrl` and `marketingUrl` in the store file are used on a localization that
+ * has to be created; without them they are inherited from the version Apple sells
+ * today, which is where they already are on every app that has shipped.
+ *
  * Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (the same key the
  * TestFlight and store-state jobs use), and optionally VERSION_STRING to act on a
  * version other than the store file's.
@@ -43,7 +54,7 @@
 
 import { createPrivateKey, sign } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const API = 'https://api.appstoreconnect.apple.com';
@@ -71,6 +82,10 @@ const ROOT = repoRoot();
 const STORE_PATH = storeAt >= 0 ? resolve(ROOT, argv[storeAt + 1]) : join(ROOT, 'store.json');
 if (!existsSync(STORE_PATH)) die(`${STORE_PATH} does not exist`);
 const STORE = JSON.parse(readFileSync(STORE_PATH, 'utf8'));
+/** The store file as the report names it: a path from the checkout root, so a
+ *  message about zapit/store.json does not read as a path on the machine that ran
+ *  the job. */
+const STORE_LABEL = relative(ROOT, STORE_PATH) || STORE_PATH;
 /** True when this is the app this repository builds: only then does its shared
  *  config describe the products the store file should record. */
 const OWN_STORE = STORE_PATH === join(ROOT, 'store.json');
@@ -88,12 +103,12 @@ for (const [name, value] of [
 }
 
 const APP = String(STORE.appId || '').trim();
+const BUNDLE = String(STORE.bundleId || '').trim();
 const VERSION = (process.env.VERSION_STRING || '').trim() || String(STORE.version || '').trim();
 const LOCALE = 'en-US';
 const PLATFORM = 'IOS';
 
-if (!APP) die('the store file has no appId, so there is no app to create records under');
-if (!VERSION) die('the store file has no version, and VERSION_STRING was not given');
+if (!VERSION) die(`${STORE_LABEL} has no version, and VERSION_STRING was not given`);
 
 /** App Store Connect's limits for a subscription's localized copy. */
 const SUBSCRIPTION_LIMITS = { displayName: 45, description: 55 };
@@ -138,6 +153,7 @@ const EDITABLE_STATES = [
 
 const actions = [];
 const failures = [];
+const nextSteps = [];
 
 /** One line per record this run looked at or wrote. `result` is the verb the
  *  report reads with: created, updated, unchanged, would-create, would-update,
@@ -156,6 +172,86 @@ function die(message) {
 /** Compare wording, not line endings or trailing blank lines. */
 function sameCopy(a, b) {
   return String(a ?? '').replace(/\r\n/g, '\n').trim() === String(b ?? '').replace(/\r\n/g, '\n').trim();
+}
+
+/** Every run ends here: what it decided, the one thing to do next, and the step
+ *  summary. A run that wrote nothing still reports the same way, so the job's page
+ *  reads the same whether the records are missing or already correct. */
+function finish() {
+  console.log('');
+  for (const step of nextSteps) console.log(`next: ${step}`);
+
+  const counts = {};
+  for (const action of actions) counts[action.result] = (counts[action.result] || 0) + 1;
+  const counted = Object.entries(counts)
+    .map(([result, n]) => `${n} ${result}`)
+    .join(', ');
+  console.log(`::notice::${DRY ? 'plan only, nothing written' : 'App Store Connect records'} — ${counted}`);
+
+  if (SUMMARY) {
+    const lines = [
+      `# App Store Connect records — ${STORE.app || APP} ${VERSION}`,
+      '',
+      DRY ? 'Plan only: nothing was written.' : 'What this run looked at and wrote:',
+      '',
+      '| Area | Record | Result | Detail |',
+      '| --- | --- | --- | --- |',
+      ...actions.map((a) => `| ${a.area} | \`${a.what}\` | ${a.result} | ${a.detail || ''} |`),
+      '',
+      ...nextSteps.map((step) => `- ${step}`),
+      '',
+    ];
+    appendFileSync(SUMMARY, `${lines.join('\n')}\n`);
+  }
+
+  if (failures.length) {
+    for (const failure of failures) console.error(`::error::${failure}`);
+    process.exit(1);
+  }
+}
+
+// ------------------------------------------------------- the app record itself
+
+/** An app whose App Store Connect record does not exist yet. The identifier can be
+ *  reserved through the API, but the app cannot, so the store file has no appId and
+ *  there is nothing under it to write to. A plan says what it would create once that
+ *  record exists; a write run names the one step that unblocks it, rather than
+ *  failing halfway through a version it cannot point at an app. */
+if (!APP) {
+  if (!DRY) {
+    die(
+      `${STORE_LABEL} has no appId, so there is no app record to create ${VERSION} under: ` +
+        `create it in App Store Connect (My Apps → + → New App, an Account Holder or Admin role), ` +
+        `put its id in ${STORE_LABEL} as "appId", and rerun`
+    );
+  }
+  const name = BUNDLE || 'an app the store file does not name';
+  record(
+    'app',
+    name,
+    'note',
+    'App Store Connect holds no app record for it (My Apps → + → New App, Account Holder or ' +
+      'Admin), so nothing can be created under it yet'
+  );
+  record('version', VERSION, 'would-create', `platform ${PLATFORM}, release AFTER_APPROVAL`);
+  record('version copy', `${LOCALE} localization`, 'would-create', 'follows the version record');
+  const planned = Array.isArray(STORE.subscriptions) ? STORE.subscriptions.length : 0;
+  record(
+    'subscriptions',
+    'products',
+    'note',
+    planned
+      ? `${planned} recorded, created with the version once the group exists`
+      : 'the store file records none, so there is nothing to create'
+  );
+  nextSteps.push(
+    `Create the app record for ${BUNDLE || 'this app'} in App Store Connect, put its id in ` +
+      `${STORE_LABEL} as "appId", and rerun without dry_run to write the version and its copy.`
+  );
+  nextSteps.push('Nothing was submitted for review.');
+  finish();
+  // The rest of the run has no app to act under; finish() exits when a record differs.
+  process.exit(0);
 }
 
 // ------------------------------------------------------- App Store Connect
@@ -331,7 +427,15 @@ if (!versionId) {
 
   if (!existing) {
     const inherited = await liveLocalization();
-    const supportUrl = inherited?.loc.attributes?.supportUrl || '';
+    // The store file's own URL first — it is part of the listing copy — and only
+    // then the one the version Apple already sells was created with.
+    const supportFromStore = String(STORE.supportUrl || '').trim();
+    const supportUrl = supportFromStore || inherited?.loc.attributes?.supportUrl || '';
+    const origin = supportFromStore
+      ? `from ${STORE_LABEL}`
+      : inherited
+        ? `inherited from ${inherited.version}`
+        : '';
     if (!supportUrl) {
       record(
         'version copy',
@@ -345,16 +449,16 @@ if (!versionId) {
         'version copy',
         `${LOCALE} localization`,
         'would-create',
-        `support URL ${supportUrl} inherited from ${inherited.version}`
+        `support URL ${supportUrl} ${origin}`
       );
     } else {
       const attributes = { locale: LOCALE, supportUrl };
       for (const field of VERSION_COPY) {
         if (typeof STORE[field] === 'string' && STORE[field] !== '') attributes[field] = STORE[field];
       }
-      if (inherited.loc.attributes?.marketingUrl) {
-        attributes.marketingUrl = inherited.loc.attributes.marketingUrl;
-      }
+      const marketingUrl =
+        String(STORE.marketingUrl || '').trim() || inherited?.loc.attributes?.marketingUrl || '';
+      if (marketingUrl) attributes.marketingUrl = marketingUrl;
       await call(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`, {
         method: 'POST',
         body: JSON.stringify({ data: { type: 'appStoreVersionLocalizations', attributes } }),
@@ -363,7 +467,7 @@ if (!versionId) {
         'version copy',
         `${LOCALE} localization`,
         'created',
-        `${Object.keys(attributes).length} fields; support URL inherited from ${inherited.version}`
+        `${Object.keys(attributes).length} fields; support URL ${origin}`
       );
     }
   } else {
@@ -887,7 +991,6 @@ for (const product of products) {
 
 // --------------------------------------------------------------- what's next
 
-const nextSteps = [];
 if (versionId) {
   nextSteps.push(
     `the store file still has no versionId, build or state for ${VERSION}: add ` +
@@ -902,33 +1005,5 @@ nextSteps.push(
     : 'The app still needs its privacy answers and review notes — both App Store Connect UI steps.'
 );
 nextSteps.push('Nothing was submitted for review.');
-console.log('');
-for (const step of nextSteps) console.log(`next: ${step}`);
 
-const counts = {};
-for (const action of actions) counts[action.result] = (counts[action.result] || 0) + 1;
-const counted = Object.entries(counts)
-  .map(([result, n]) => `${n} ${result}`)
-  .join(', ');
-console.log(`::notice::${DRY ? 'plan only, nothing written' : 'App Store Connect records'} — ${counted}`);
-
-if (SUMMARY) {
-  const lines = [
-    `# App Store Connect records — ${STORE.app || APP} ${VERSION}`,
-    '',
-    DRY ? 'Plan only: nothing was written.' : 'What this run looked at and wrote:',
-    '',
-    '| Area | Record | Result | Detail |',
-    '| --- | --- | --- | --- |',
-    ...actions.map((a) => `| ${a.area} | \`${a.what}\` | ${a.result} | ${a.detail || ''} |`),
-    '',
-    ...nextSteps.map((step) => `- ${step}`),
-    '',
-  ];
-  appendFileSync(SUMMARY, `${lines.join('\n')}\n`);
-}
-
-if (failures.length) {
-  for (const failure of failures) console.error(`::error::${failure}`);
-  process.exit(1);
-}
+finish();

@@ -411,6 +411,45 @@ describe('creating the 1.2 records', () => {
     expect(requests(root).filter((line) => !line.startsWith('GET '))).toEqual([]);
   });
 
+  it('a plan for an app with no record says so and writes nothing', () => {
+    // ZAPIT's position: the identifier is reserved but /v1/apps has no POST, so its
+    // store file carries no appId. A plan has to be able to run anyway — it is the
+    // thing that tells you which records are still missing and why.
+    const root = checkout();
+    mkdirSync(join(root, 'zapit'), { recursive: true });
+    writeFileSync(
+      join(root, 'zapit/store.json'),
+      JSON.stringify(
+        {
+          app: 'ZAPIT File Transfer',
+          bundleId: 'tech.innotel.zapit',
+          platform: 'IOS',
+          version: '1.0',
+          description: 'Send a file to the phone next to you.',
+        },
+        null,
+        2
+      )
+    );
+
+    const plan = run(root, '--store', 'zapit/store.json', '--plan');
+    expect(plan.stderr).toBe('');
+    expect(plan.status).toBe(0);
+    expect(plan.stdout).toContain('tech.innotel.zapit');
+    expect(plan.stdout).toContain('WOULD-CREATE version: 1.0');
+    expect(plan.stdout).toContain('the store file records none');
+    // Nothing to look up without an app, so not even a read was issued.
+    expect(requests(root)).toEqual([]);
+    expect(held(root)).toBeNull();
+
+    // A write run cannot invent the app either, so it names the one step that can.
+    const write = run(root, '--store', 'zapit/store.json');
+    expect(write.status).toBe(1);
+    expect(write.stderr).toContain('appId');
+    expect(write.stderr).toContain('zapit/store.json');
+    expect(requests(root)).toEqual([]);
+  });
+
   it('a plan reports what it would create and writes nothing', () => {
     const root = checkout();
     const plan = run(root, '--plan');
