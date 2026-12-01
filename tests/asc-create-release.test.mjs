@@ -140,13 +140,18 @@ globalThis.fetch = async (url, init = {}) => {
     return reply({ data: row }, 201);
   }
   if (parts[1] === 'subscriptions' && parts[3] === 'subscriptionLocalizations') {
-    if (method === 'GET') return reply({ data: state.subLocs[parts[2]] || [], links: {} });
+    // Only the read is nested; a POST here is 405 at Apple, so it is 405 here too.
+    if (method !== 'GET') return reply({ errors: [{ status: '405', code: 'METHOD_NOT_ALLOWED' }] }, 405);
+    return reply({ data: state.subLocs[parts[2]] || [], links: {} });
+  }
+  if (u.pathname === '/v1/subscriptionLocalizations' && method === 'POST') {
+    const subId = body.data.relationships.subscription.data.id;
     const row = {
       id: nextId('sl'),
       type: 'subscriptionLocalizations',
       attributes: Object.assign({}, body.data.attributes),
     };
-    (state.subLocs[parts[2]] = state.subLocs[parts[2]] || []).push(row);
+    (state.subLocs[subId] = state.subLocs[subId] || []).push(row);
     return reply({ data: row }, 201);
   }
   if (parts[1] === 'subscriptionLocalizations' && method === 'PATCH') {
@@ -288,11 +293,11 @@ describe('creating the 1.2 records', () => {
       'POST /v1/subscriptionGroups',
       'POST /v1/subscriptions',
       'POST /v1/subscriptionAvailabilities',
-      'POST /v1/subscriptions/:id/subscriptionLocalizations',
+      'POST /v1/subscriptionLocalizations',
       'POST /v1/subscriptionPrices',
       'POST /v1/subscriptions',
       'POST /v1/subscriptionAvailabilities',
-      'POST /v1/subscriptions/:id/subscriptionLocalizations',
+      'POST /v1/subscriptionLocalizations',
       'POST /v1/subscriptionPrices',
     ]);
 

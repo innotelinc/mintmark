@@ -623,7 +623,9 @@ for (const product of products) {
     if (DRY) {
       record('subscription copy', label, 'would-create', `${LOCALE} display name and description`);
     } else {
-      await call(`/v1/subscriptions/${existing.id}/subscriptionLocalizations`, {
+      // Created at the top level with the subscription as a relationship; the
+      // nested path under /v1/subscriptions/{id} answers 405 for a POST.
+      await call('/v1/subscriptionLocalizations', {
         method: 'POST',
         body: JSON.stringify({
           data: {
