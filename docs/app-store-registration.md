@@ -9,8 +9,8 @@ existing unless the run that created it does.
 | App | Repository | Bundle id | Icon | App Store Connect record |
 | --- | --- | --- | --- | --- |
 | Mintmark | `innotelinc/mintmark` | `us.inotel.mintmark` | `brand/app-icons/mintmark` (the app's own asset catalog) | app `6834939837`; 1.2 version record `55246d4a-5ea9-4138-b96d-e08e387687a8` in `PREPARE_FOR_SUBMISSION`, with the two Pro subscriptions |
-| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL), copy in `zapit/store.json`; no app record — the one step it waits on |
-| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | identifier reserved (`FJ8GT34M7C`, UNIVERSAL), copy in `coursemate/store.json`, written rather than transcribed; no app record |
+| ZAPIT | `innotelinc/zapit` | `tech.innotel.zapit` | `brand/app-icons/zapit`, and `zapit/public/icon.svg` that `mobile/build.mjs` renders into the catalog | identifier reserved (`9DXS5KG7U3`, UNIVERSAL); app `6840253238` "ZAPIT File Transfer"; 1.0 `49b51570-736a-4372-bc22-2a9015cf68c2` in `PREPARE_FOR_SUBMISSION`; copy in `zapit/store.json` |
+| CourseMate | `innotelinc/coursemate-ios` (released from `innotelinc/coursemate`) | `us.innotel.coursemate` | `brand/app-icons/coursemate`, installed in `CourseMate/Assets.xcassets/AppIcon.appiconset` | identifier reserved (`FJ8GT34M7C`, UNIVERSAL); app `6829340734` "COURSEMATE Buddy" (rename on App Information); 1.0 `e33a9aef-1fac-4e91-aacc-49e10d704f45` in `PREPARE_FOR_SUBMISSION`; copy in `coursemate/store.json`, written rather than transcribed |
 | KAIRO | `innotelinc/workflow` (KAIRO Human Capital) | not chosen | `brand/app-icons/kairo` | none |
 | TELNO | `innotelinc/telno` | not chosen | `brand/app-icons/telno` | none |
 | INNOTEL | no repository of its own | not chosen | `brand/app-icons/innotel` | none |
@@ -75,15 +75,15 @@ these need a shell (Capacitor or SwiftUI) before a record means anything.
    `zapit/store.json`, transcribed from its listing copy, so that job can be
    dispatched for it now: `-f store=zapit/store.json -f dry_run=true` plans the
    version and its copy without touching App Store Connect. A plan needs no
-   `appId` — a store file for an app Apple holds no record for says so under
-   `app` and still reports what it would create — and the write run refuses until
-   the record exists. No id is pasted back: a store file with no `appId` makes the
-   job ask Apple for the app by its `bundleId` (`GET /v1/apps?filter[bundleId]=`)
-   and report it as `FOUND`, so the portal click is the last step. CourseMate's file is
-   `coursemate/store.json`, and its plan runs the same way
-   (`-f store=coursemate/store.json -f dry_run=true`): it reports the version and
-   copy as `would-create` under a note that Apple holds no record for
-   `us.innotel.coursemate`.
+   `appId`: the job asks Apple for the app by the file's `bundleId`
+   (`GET /v1/apps?filter[bundleId]=`) and reports it as `FOUND`, so the portal
+   click that creates a record is the last step and no id has to be pasted back.
+   Both files are past that point — the plans report `UNCHANGED version: 1.0` and
+   `WOULD-UPDATE version copy: en-US localization — description, keywords,
+   promotionalText`, meaning a write run would replace the copy Apple holds with the
+   store file's. CourseMate's file is `coursemate/store.json` and runs the same way
+   (`-f store=coursemate/store.json -f dry_run=true`); its record is named
+   `COURSEMATE Buddy` and needs renaming on App Information, not a new record.
 5. Attach a build from TestFlight, set the 1024 icon (already drawn, below), answer
    the privacy questions, write the App Review notes, and submit deliberately.
    CourseMate's file is signed and uploaded by `innotelinc/coursemate`'s
