@@ -686,7 +686,7 @@ async function checkLive() {
       '&fields[appStoreVersions]=versionString,appStoreState&limit=50'
   );
   const versions = list?.data || [];
-  say(`Apple holds ${versions.length} IOS version(s) of app ${store.appId}`);
+  say(`Apple holds ${versions.length} IOS version(s) of app ${appId}`);
 
   const mine = versions.find((v) => v.attributes.versionString === String(store.version));
   if (!mine) {
