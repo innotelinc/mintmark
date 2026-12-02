@@ -90,6 +90,16 @@ jobs:
         if: inputs.store == 'store.json'
         run: node mobile/scripts/store-state.mjs --github-env >> "$GITHUB_ENV"
 
+      # store-state writes BUILD_NUMBER into $GITHUB_ENV, which overrides the job
+      # env, so the dispatch's build input only wins if it is put back afterwards.
+      # Without this a run asking for a build the file does not yet record -- the
+      # first build of a release -- quietly acts on the old number instead.
+      - name: Use the build from the dispatch when one was given
+        if: inputs.build != ''
+        run: |
+          echo "BUILD_NUMBER=${{ inputs.build }}" >> "$GITHUB_ENV"
+          echo "attaching build ${{ inputs.build }} rather than the one in the store file"
+
       - name: Attach the build and write What's New
         working-directory: mobile
         run: node scripts/asc-version.mjs
