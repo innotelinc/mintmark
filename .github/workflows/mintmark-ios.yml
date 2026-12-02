@@ -153,10 +153,11 @@ jobs:
           # "Apple Distribution", and anything older -- including the estate's
           # certificate, the one sage signs with -- is "iPhone Distribution: ...".
           # Both are App Store identities, so match the type, not the wording.
-          # The type above is also what CODE_SIGN_IDENTITY names below: under
-          # automatic signing Xcode wants the certificate type there, not a
-          # common name, and a common name is refused as a conflicting manual
-          # setting for every target, the package targets included.
+          # The type is deliberately not passed to xcodebuild as
+          # CODE_SIGN_IDENTITY: under automatic signing any identity on the
+          # command line -- the type name or a common name -- is refused as a
+          # conflicting manual setting, for the package targets too, and the
+          # export step is what signs the .ipa for the App Store.
           grep -qE '"(Apple|iPhone) Distribution' "$RUNNER_TEMP/identities.txt" || {
             echo "::error::the imported .p12 carries no distribution identity; check IOS_DIST_P12 is base64 of the distribution .p12 and IOS_DIST_P12_PASSWORD opens it"
             exit 1
@@ -251,7 +252,6 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             MARKETING_VERSION="$IOS_MARKETING_VERSION" \
             ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
@@ -269,16 +269,20 @@ jobs:
           echo "compiled app icon resources: $ICONS"
           test "$ICONS" -ge 1 || { echo "::error::no AppIcon resources were compiled into the app"; exit 1; }
           test -f "$APP/Assets.car"
-          # The archive is signed with the imported Apple Distribution identity, so
-          # this asserts that identity rather than merely that a signature exists: an
-          # archive that fell back to a development certificate is how a run starts
-          # minting one per build, which is what filled the team's cap.
-          codesign -dv --verbose=2 "$APP" 2>&1 | grep -qE '^Authority=(Apple Distribution|iPhone Distribution)' || {
-            echo "::error::the archived app is not signed by a distribution identity; the run minted or fell back to a development certificate"
-            codesign -dv --verbose=2 "$APP" 2>&1 | head -12
-            exit 1
-          }
-          echo "archive signature: $(codesign -dv --verbose=2 "$APP" 2>&1 | grep -m1 '^Authority=')"
+          # The archive does not have to be distribution-signed. Under automatic
+          # signing Xcode archives the Release build with a development identity
+          # -- naming a distribution identity on the command line is refused as a
+          # conflicting manual setting, for the package targets as well -- and the
+          # export step re-signs the .ipa Apple receives, which is the file the
+          # distribution assertion below checks. sage's release signs the same way.
+          # Recorded rather than failed, so a run that had to mint a development
+          # identity leaves a trace instead of passing silently.
+          AUTHORITY=$(codesign -dv --verbose=2 "$APP" 2>&1 | grep -m1 '^Authority=' || true)
+          echo "archive signature: ${AUTHORITY:-none}"
+          case "$AUTHORITY" in
+            *Distribution*) ;;
+            *) echo "::warning::the archive is signed for development; the export step re-signs the .ipa with the distribution identity" ;;
+          esac
           test -f "$APP/main.jsbundle" || { echo "::error::the JavaScript bundle did not reach the app"; exit 1; }
           BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           echo "bundle $BUNDLE $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"))"
