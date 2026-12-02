@@ -149,8 +149,12 @@ jobs:
           security find-identity -v -p codesigning "$KEYCHAIN" | tee "$RUNNER_TEMP/identities.txt"
           # A wrong or password-protected-wrong .p12 imports nothing useful, and
           # the archive would then mint a certificate instead of failing here.
-          grep -q 'Apple Distribution' "$RUNNER_TEMP/identities.txt" || {
-            echo "::error::the imported .p12 carries no Apple Distribution identity; check IOS_DIST_P12 is base64 of the distribution .p12 and IOS_DIST_P12_PASSWORD opens it"
+          # A distribution certificate has two names: Xcode 11 and later call it
+          # "Apple Distribution", and anything older -- including the estate's
+          # certificate, the one sage signs with -- is "iPhone Distribution: ...".
+          # Both are App Store identities, so match the type, not the wording.
+          grep -qE '"(Apple|iPhone) Distribution' "$RUNNER_TEMP/identities.txt" || {
+            echo "::error::the imported .p12 carries no distribution identity; check IOS_DIST_P12 is base64 of the distribution .p12 and IOS_DIST_P12_PASSWORD opens it"
             exit 1
           }
 
@@ -243,7 +247,6 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             MARKETING_VERSION="$IOS_MARKETING_VERSION" \
             ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
@@ -261,7 +264,7 @@ jobs:
           echo "compiled app icon resources: $ICONS"
           test "$ICONS" -ge 1 || { echo "::error::no AppIcon resources were compiled into the app"; exit 1; }
           test -f "$APP/Assets.car"
-          # The archive is signed with the imported Apple Distribution identity, so
+          # The archive is signed with the imported distribution identity, so
           # this asserts that identity rather than merely that a signature exists: an
           # archive that fell back to a development certificate is how a run starts
           # minting one per build, which is what filled the team's cap.
@@ -311,8 +314,6 @@ jobs:
             <string>export</string>
             <key>signingStyle</key>
             <string>automatic</string>
-            <key>signingCertificate</key>
-            <string>Apple Distribution</string>
             <key>teamID</key>
             <string>${APPLE_TEAM_ID}</string>
             <key>uploadSymbols</key>
