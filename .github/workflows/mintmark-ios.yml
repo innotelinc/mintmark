@@ -157,6 +157,15 @@ jobs:
             echo "::error::the imported .p12 carries no distribution identity; check IOS_DIST_P12 is base64 of the distribution .p12 and IOS_DIST_P12_PASSWORD opens it"
             exit 1
           }
+          # The archive pins this exact common name. Leaving CODE_SIGN_IDENTITY
+          # unset does not fall back to the imported certificate: automatic
+          # signing picks a development identity for a Release archive and asks
+          # the portal to create one, which is how the team's certificate cap
+          # filled up. Naming the imported identity is what stops that.
+          IDENTITY=$(sed -n 's/^[^"]*"\(.*Distribution: .*\)"$/\1/p' "$RUNNER_TEMP/identities.txt" | head -1)
+          test -n "$IDENTITY" || { echo "::error::could not read the distribution identity's name from the keychain"; exit 1; }
+          echo "signing identity pinned for this run: $IDENTITY"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -247,6 +256,7 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             MARKETING_VERSION="$IOS_MARKETING_VERSION" \
             ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
