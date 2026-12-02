@@ -153,19 +153,14 @@ jobs:
           # "Apple Distribution", and anything older -- including the estate's
           # certificate, the one sage signs with -- is "iPhone Distribution: ...".
           # Both are App Store identities, so match the type, not the wording.
+          # The type above is also what CODE_SIGN_IDENTITY names below: under
+          # automatic signing Xcode wants the certificate type there, not a
+          # common name, and a common name is refused as a conflicting manual
+          # setting for every target, the package targets included.
           grep -qE '"(Apple|iPhone) Distribution' "$RUNNER_TEMP/identities.txt" || {
             echo "::error::the imported .p12 carries no distribution identity; check IOS_DIST_P12 is base64 of the distribution .p12 and IOS_DIST_P12_PASSWORD opens it"
             exit 1
           }
-          # The archive pins this exact common name. Leaving CODE_SIGN_IDENTITY
-          # unset does not fall back to the imported certificate: automatic
-          # signing picks a development identity for a Release archive and asks
-          # the portal to create one, which is how the team's certificate cap
-          # filled up. Naming the imported identity is what stops that.
-          IDENTITY=$(sed -n 's/^[^"]*"\(.*Distribution: .*\)"$/\1/p' "$RUNNER_TEMP/identities.txt" | head -1)
-          test -n "$IDENTITY" || { echo "::error::could not read the distribution identity's name from the keychain"; exit 1; }
-          echo "signing identity pinned for this run: $IDENTITY"
-          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -256,7 +251,7 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             MARKETING_VERSION="$IOS_MARKETING_VERSION" \
             ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
@@ -274,7 +269,7 @@ jobs:
           echo "compiled app icon resources: $ICONS"
           test "$ICONS" -ge 1 || { echo "::error::no AppIcon resources were compiled into the app"; exit 1; }
           test -f "$APP/Assets.car"
-          # The archive is signed with the imported distribution identity, so
+          # The archive is signed with the imported Apple Distribution identity, so
           # this asserts that identity rather than merely that a signature exists: an
           # archive that fell back to a development certificate is how a run starts
           # minting one per build, which is what filled the team's cap.
@@ -324,6 +319,8 @@ jobs:
             <string>export</string>
             <key>signingStyle</key>
             <string>automatic</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
             <key>teamID</key>
             <string>${APPLE_TEAM_ID}</string>
             <key>uploadSymbols</key>
