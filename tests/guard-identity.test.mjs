@@ -31,7 +31,15 @@ async function commitMsg({ author, committer = author }) {
   try {
     const { stdout, stderr } = await execFileAsync('bash', [join('.githooks', 'commit-msg'), msgFile], {
       cwd: ROOT,
-      env: { ...process.env, GIT_AUTHOR_EMAIL: author, GIT_COMMITTER_EMAIL: committer },
+      // Names too: a CI runner has no user.name, and `git var` refuses an
+      // identity with an empty name before there is an address to judge.
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Darnel Hunter',
+        GIT_COMMITTER_NAME: 'Darnel Hunter',
+        GIT_AUTHOR_EMAIL: author,
+        GIT_COMMITTER_EMAIL: committer,
+      },
     })
     return { code: 0, output: `${stdout}${stderr}` }
   } catch (error) {
