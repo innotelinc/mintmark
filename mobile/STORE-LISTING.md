@@ -23,7 +23,7 @@ question once a day and fails when the answer has moved.
 | --- | --- |
 | App | `Mintmark Appraisal` — app id `6834939837`, bundle `us.inotel.mintmark` |
 | Version | `1.2` |
-| Build | `16` |
+| Build | `23` |
 | State | `PREPARE_FOR_SUBMISSION` |
 | Version id | `55246d4a-5ea9-4138-b96d-e08e387687a8` |
 | Released | not recorded |
