@@ -393,7 +393,14 @@ jobs:
       # The check waits up to 45 minutes (COMPLIANCE_WAIT_MINUTES) for the build to appear,
       # because Apple's ingestion has taken anywhere from three minutes to about 35 on this
       # app: a slow but healthy upload should not fail the run for being slow.
+      #
+      # A build Apple has still not listed by then warns and passes: build 23 was unlisted
+      # 45 minutes after altool reported success and VALID the next morning, and the run
+      # went red for Apple's queue rather than for anything in the binary. The step records
+      # `listed` so the attach step below waits for a later dispatch instead of failing on
+      # the same absence.
       - name: Check export compliance
+        id: compliance
         if: ${{ github.event_name == 'push' || inputs.upload }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -415,8 +422,12 @@ jobs:
       # states what App Store Connect now holds. Nothing is submitted for review,
       # and What's New is not written here: both stay deliberate acts on the
       # version record, as they are in .github/workflows/asc-attach-build.yml.
+      #
+      # When Apple had not listed the build within the compliance window there is
+      # nothing to attach yet, and this step is skipped rather than failing the run
+      # for saying so; asc-attach-build.yml attaches it once it is listed.
       - name: Attach the build to the App Store version
-        if: ${{ github.event_name == 'push' || inputs.upload }}
+        if: ${{ (github.event_name == 'push' || inputs.upload) && steps.compliance.outputs.listed != 'false' }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

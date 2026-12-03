@@ -15,7 +15,15 @@
  * altool reports success while the package is still queued with Apple, and ingestion has
  * ranged from about three minutes to over half an hour for the same binary, so the wait
  * window is generously wide: a healthy upload must not fail a run just for being slow.
+ *
+ * A build Apple has not listed at all by the end of that window is not the same thing as
+ * an unanswered declaration, and it is not treated as one. On 2 December 2026 build 23
+ * was still unlisted 45 minutes after altool reported the upload succeeded and was VALID
+ * the next morning; the run went red for Apple's queue, not for anything in the binary.
+ * That case warns and passes, recording `listed=false` for the attach step so it waits for
+ * a later dispatch instead of failing on the same absence.
  */
+import { appendFileSync } from 'node:fs';
 import { createPrivateKey, sign } from 'node:crypto';
 
 const API = 'https://api.appstoreconnect.apple.com';
@@ -91,19 +99,34 @@ while (Date.now() < deadline && answer === null) {
   }
 }
 
+/** Tells the workflow whether Apple lists the build, so the attach step can skip when
+ *  it does not, instead of failing on the same absence this step just reported. */
+function recordListed(value) {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `listed=${value}\n`);
+}
+
 if (answer === false) {
   console.log('  answered · ITSAppUsesNonExemptEncryption reached the binary');
+  recordListed(true);
   process.exit(0);
 }
 if (!listed) {
-  // Nothing to conclude about the declaration: altool reported success, and Apple
-  // still had the package in PROCESSING past the window, so it never appeared here.
-  console.error(`::error::Apple never listed build ${BUILD} under ${VERSION} within ${WAIT_MINUTES} minutes; the upload did not finish processing, so compliance was not checked`);
-  process.exit(1);
+  // Nothing to conclude about the declaration: altool reported success and Apple has the
+  // package, it just has not listed it yet. That is Apple being slow, not a bad build, so
+  // the run stays green with a warning; the compliance answer is still unverified.
+  console.log(
+    `::warning::Apple has not listed build ${BUILD} under ${VERSION} after ${WAIT_MINUTES} minutes, ` +
+      'so its export compliance is unverified; the upload itself reported success. ' +
+      'Run List App Store builds (.github/workflows/asc-list-builds.yml) to watch for it, ' +
+      'then App Store version (.github/workflows/asc-attach-build.yml) to attach it.'
+  );
+  recordListed(false);
+  process.exit(0);
 }
 console.error(
   answer === true
     ? '::error::this build declares non-exempt encryption; TestFlight will hold it until that is answered deliberately'
     : `::error::build ${BUILD} under ${VERSION} is unanswered — app.json's ITSAppUsesNonExemptEncryption: false is not reaching the binary`
 );
+recordListed(true);
 process.exit(1);
