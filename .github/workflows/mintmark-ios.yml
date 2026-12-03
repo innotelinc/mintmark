@@ -358,8 +358,18 @@ jobs:
             exit 1
           }
           test -f "$SHIPPED/embedded.mobileprovision" || { echo "::error::the .ipa has no embedded provisioning profile"; exit 1; }
-          PROFILE=$(security cms -D -i "$SHIPPED/embedded.mobileprovision" 2>/dev/null)
-          echo "$PROFILE" | grep -q 'get-task-allow' && echo "::warning::the profile allows debugging (get-task-allow)" || true
+          PROFILE_PLIST="$RUNNER_TEMP/embedded-profile.plist"
+          security cms -D -i "$SHIPPED/embedded.mobileprovision" > "$PROFILE_PLIST"
+          PROFILE=$(cat "$PROFILE_PLIST")
+          # get-task-allow is the key's value that matters: an App Store profile carries
+          # it as <false/>, so finding the key says nothing. Read the boolean instead.
+          DEBUGGABLE=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$PROFILE_PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c 'Print :get-task-allow' "$PROFILE_PLIST" 2>/dev/null \
+            || echo false)
+          echo "embedded profile get-task-allow: $DEBUGGABLE"
+          if [ "$DEBUGGABLE" = "true" ]; then
+            echo "::warning::the profile allows debugging (get-task-allow is true)"
+          fi
           echo "$PROFILE" | grep -q 'ProvisionsAllDevices' && { echo "::error::an enterprise profile was exported, not an App Store one"; exit 1; } || true
           echo "exported .ipa is distribution signed with an embedded profile"
 
