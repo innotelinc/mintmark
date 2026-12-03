@@ -10,7 +10,10 @@
 #
 # The actual patterns live in .githooks/guard-lib (shared with the local
 # commit-msg/pre-commit hooks), so this workflow just sources that file and
-# feeds it the streams above. It never inspects author/committer identity.
+# feeds it the streams above. The commits' own author and committer addresses
+# are checked too, against the same allowlist the local commit-msg hook
+# applies: content rules cannot see a typo'd user.email, and a client holding
+# one stamps every commit it makes.
 # ═══════════════════════════════════════════════════════════════════════════
 
 name: Attribution guard
@@ -79,11 +82,43 @@ jobs:
             base=""
           fi
 
+          # ── Fallback range ────────────────────────────────────────────
+          # With no usable before-SHA (a brand-new branch, a scheduled run)
+          # the scan falls back to history, minus what
+          # .githooks/attribution-baseline grandfathers: commits this
+          # repository does not get to judge must not fail a push.
+          history_range=HEAD
+          if [ -s .githooks/attribution-baseline ]; then
+            baseline="$(head -n 1 .githooks/attribution-baseline | tr -d '[:space:]')"
+            if git cat-file -e "${baseline}^{commit}" 2>/dev/null; then
+              history_range="${baseline}..HEAD"
+            fi
+          fi
+
           # ── 1. Commit messages in the range ───────────────────────────
           if [ -n "$base" ] && [ -n "$head" ]; then
             git log --format=%B "${base}..${head}" | guard_check_stream || fail=1
           else
-            git log --format=%B | guard_check_stream || fail=1
+            git log --format=%B "$history_range" | guard_check_stream || fail=1
+          fi
+
+          # ── 1b. Author/committer addresses in the range ──────────────
+          # A commit's identity is outside the content rules, so the same
+          # allowlist the local commit-msg hook applies is held here too: a
+          # client whose user.email was typo'd (dhunter@inotel.us) otherwise
+          # puts a stranger's address on every commit it makes and passes
+          # every other check. The before-SHA must also be an ancestor, or a
+          # force-push leaves the range unresolvable; that case falls back to
+          # the pushed head rather than dying under pipefail.
+          if [ -n "$base" ] && [ -n "$head" ]; then
+            if git rev-parse --verify --quiet "${base}^{commit}" >/dev/null 2>&1 \
+               && git merge-base --is-ancestor "$base" "$head" >/dev/null 2>&1; then
+              git log --format='%ae%n%ce' "${base}..${head}" | guard_check_identities || fail=1
+            else
+              git log -1 --format='%ae%n%ce' "$head" | guard_check_identities || fail=1
+            fi
+          else
+            git log --format='%ae%n%ce' "$history_range" | guard_check_identities || fail=1
           fi
 
           # ── 2. PR title + body (content check only) ───────────────────
@@ -96,14 +131,14 @@ jobs:
           if [ -n "$base" ] && [ -n "$head" ]; then
             added="$(git diff --no-color -U0 "$base" "$head" -- . 2>/dev/null | grep '^+' | grep -v '^+++' || true)"
           else
-            added="$(git log -p --format= --no-color HEAD 2>/dev/null | grep '^+' | grep -v '^+++' || true)"
+            added="$(git log -p --format= --no-color "$history_range" 2>/dev/null | grep '^+' | grep -v '^+++' || true)"
           fi
           if [ -n "$added" ]; then
             printf '%s\n' "$added" | guard_check_stream || fail=1
           fi
 
           if [ "$fail" -ne 0 ]; then
-            echo "::error::Attribution guard failed — only Darnel Hunter <dhunter@innotel.us> may be credited."
+            echo "::error::Attribution guard failed — only Darnel Hunter <dhunter@innotel.us> may be credited, and every commit must carry an allowlisted author/committer address."
             exit 1
           fi
           echo "attribution guard: clean"

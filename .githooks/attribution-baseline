@@ -1,0 +1,13 @@
+42a545b
+# Attribution policy baseline — the commit before which this repository's
+# history is grandfathered.
+#
+# The first line is the value the guard reads (a commit already reachable from
+# main); everything after it is explanation. The guard holds commits from here
+# on to the policy in guard-lib, and the identity rule reads this file because
+# history is not always ours to judge: a fork, an imported tree, or a client
+# whose user.email was typo'd leaves commits no allowlist covers, and no push
+# should fail over them.
+#
+# Bump it only when history that predates the policy is imported; never move it
+# forward to excuse a commit this repository made.
