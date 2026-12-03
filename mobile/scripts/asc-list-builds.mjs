@@ -93,7 +93,10 @@ const rows = builds.map((build) => {
     version: versionLabel.get(id) || pre.get(id) || '(unknown)',
     build: String(build.attributes?.version ?? '?'),
     state: build.attributes?.processingState || '?',
-    uploaded: (build.attributes?.uploadedDate || '').replace('T', ' ').replace(/\.\d+Z$/, 'Z'),
+    // Apple does not always answer in Z; an offset here would make the column a lie.
+    uploaded: build.attributes?.uploadedDate
+      ? new Date(build.attributes.uploadedDate).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z')
+      : '',
     compliance: compliance === false ? 'answered' : compliance === true ? 'NON-EXEMPT' : 'missing',
     expired: build.attributes?.expired ? 'expired' : '',
   };
