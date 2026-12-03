@@ -11,6 +11,11 @@ name: App Store version
 #
 # The App Store Connect key is the same three secrets the TestFlight job uses;
 # APPLE_TEAM_ID is not needed because this makes no signing calls.
+#
+# The build this attaches is also written into the store file and committed, because
+# a later attach is the case where no human knows the build number: the TestFlight
+# run uploaded it, Apple listed it too late for that run to attach it, and store.json
+# still names the build that was there before.
 
 on:
   workflow_dispatch:
@@ -45,7 +50,9 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  # Read for the checkout, write for the record this job commits when it attaches a
+  # build the file did not name.
+  contents: write
 
 jobs:
   version:
@@ -69,6 +76,9 @@ jobs:
       # The iOS run skips its own attach when Apple is slow to list the build it uploaded,
       # so this is how that build reaches the version afterwards: no number to know.
       BUILD_LATEST: ${{ inputs.latest }}
+      # store.json is the record this repository commits and checks; another app's
+      # store file belongs to that app's repository, so it is left as it is here.
+      RECORD_BUILD: ${{ inputs.store == 'store.json' && inputs.attach }}
       DO_ATTACH: ${{ inputs.attach }}
       DO_WHATS_NEW: ${{ inputs.whats_new }}
     steps:
@@ -110,3 +120,42 @@ jobs:
       - name: Attach the build and write What's New
         working-directory: mobile
         run: node scripts/asc-version.mjs
+
+      # The script wrote the build Apple now holds into store.json. The block this
+      # repository's listing prints is generated from that file, so it is regenerated
+      # here and both are committed together: a record nobody commits is a record the
+      # daily store-state run reports as drift, and the next run of this job would
+      # still be reading the old build number.
+      - name: Record the build that got attached
+        if: inputs.attach && inputs.store == 'store.json'
+        run: |
+          set -euo pipefail
+          node mobile/scripts/store-state.mjs --write
+          if [ -z "$(git status --porcelain store.json mobile/STORE-LISTING.md)" ]; then
+            echo 'the record already names the build on this version; nothing to commit'
+            exit 0
+          fi
+          version="$(node -e "process.stdout.write(require('./store.json').version)")"
+          build="$(node -e "process.stdout.write(require('./store.json').build)")"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          {
+            echo "Record build $build as the build attached to $version"
+            echo
+            echo "App Store version run $GITHUB_RUN_ID put build $build on $version, so"
+            echo 'store.json names it and mobile/STORE-LISTING.md is regenerated from it.'
+          } > "$RUNNER_TEMP/record-build.txt"
+          git add store.json mobile/STORE-LISTING.md
+          git commit -F "$RUNNER_TEMP/record-build.txt"
+          # Another push can land between the dispatch and this commit, so the record
+          # is replayed onto whatever main holds now before it is given up on.
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "::notice::store.json now records build $build on $version ($(git rev-parse --short HEAD))"
+              exit 0
+            fi
+            echo 'push refused; rebasing onto origin/main and trying again'
+            git pull --rebase origin main
+          done
+          echo '::error::the record was committed but could not be pushed after three attempts'
+          exit 1

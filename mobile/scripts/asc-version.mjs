@@ -5,9 +5,18 @@
  *
  *   node scripts/asc-version.mjs
  *
- * Environment, the same four secrets the TestFlight job uses:
+ * Environment, the same three secrets the TestFlight job uses:
  *   ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY
  * plus APP_ID, VERSION_ID, BUILD_NUMBER, and DO_ATTACH / DO_WHATS_NEW.
+ *
+ * BUILD_LATEST=true attaches the newest VALID, unexpired build under the version
+ * instead of a build number, which is how a build Apple listed late — after the
+ * iOS run had already given up on attaching it — reaches the version.
+ *
+ * RECORD_BUILD=true writes the build the version carries after the attach into the
+ * store file, so the record names the build Apple actually holds rather than the
+ * one it held before. asc-attach-build.yml commits that with the regenerated
+ * listing block, because nothing else can know the number in advance.
  *
  * The build is read back before it is attached: a build Apple is still
  * processing, or one that has expired, cannot be attached and the error would
@@ -15,7 +24,7 @@
  */
 
 import { createPrivateKey, sign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const API = 'https://api.appstoreconnect.apple.com';
 
@@ -45,6 +54,10 @@ const BUILD = process.env.BUILD_NUMBER || STORE.build;
 // the build has to be attached afterwards without anyone knowing its number: this mode
 // takes the newest build Apple lists VALID under the version being acted on.
 const LATEST = process.env.BUILD_LATEST === 'true';
+// The store file is the one record of what Apple holds. Recording the attached build
+// is opt-in so the TestFlight job, which attaches the build it just uploaded under a
+// number it already knows, keeps behaving as it did.
+const RECORD_BUILD = process.env.RECORD_BUILD === 'true';
 const DO_ATTACH = process.env.DO_ATTACH === 'true';
 const DO_WHATS_NEW = process.env.DO_WHATS_NEW === 'true';
 
@@ -269,6 +282,37 @@ if (DO_WHATS_NEW) {
 // asynchronously, so the state printed here is what App Store Connect holds.
 const after = await readVersion();
 const now = after.included?.find((i) => i.type === 'builds');
+
+// A later attach is the one path where nobody knows the build number in advance: the
+// iOS run skipped its own attach because Apple was slow to list the build, so the
+// record still names whatever was on the version before. Write the build Apple now
+// holds into the store file, and let the workflow commit that with the listing block
+// regenerated from it. Three things have to hold, or the record would be about a
+// different version or a build nobody asked for: the job asked (RECORD_BUILD), the
+// version acted on is the one the file records, and the number differs.
+if (RECORD_BUILD && DO_ATTACH && now) {
+  const actedOn = after.data.attributes;
+  const recordsThisVersion =
+    String(actedOn.versionString) === String(STORE.version) &&
+    (!STORE.versionId || versionId === STORE.versionId);
+  if (!recordsThisVersion) {
+    console.log(
+      `not recording build ${now.attributes.version}: ${STORE_FILE} records ` +
+        `${STORE.version}, and this run acted on ${actedOn.versionString}`
+    );
+  } else if (String(STORE.build) === String(now.attributes.version)) {
+    console.log(`${STORE_FILE} already records build ${STORE.build}; nothing to record`);
+  } else {
+    STORE.build = String(now.attributes.version);
+    // The file is read as text and written whole: JSON.stringify with the same
+    // indent the record uses leaves a diff of the one line that changed.
+    writeFileSync(
+      new URL(`../../${STORE_FILE}`, import.meta.url),
+      `${JSON.stringify(STORE, null, 2)}\n`
+    );
+    console.log(`${STORE_FILE} now records build ${STORE.build} on ${STORE.version}`);
+  }
+}
 
 const locs = await call(
   `/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations` +
