@@ -35,6 +35,10 @@ on:
         description: Build number to attach instead of the one in the store file
         type: string
         default: ''
+      latest:
+        description: Attach the newest VALID build under the version instead of a build number
+        type: boolean
+        default: false
 
 concurrency:
   group: mintmark-app-store-version
@@ -62,6 +66,9 @@ jobs:
       VERSION_STRING: ${{ inputs.version }}
       STORE_FILE: ${{ inputs.store }}
       BUILD_NUMBER: ${{ inputs.build }}
+      # The iOS run skips its own attach when Apple is slow to list the build it uploaded,
+      # so this is how that build reaches the version afterwards: no number to know.
+      BUILD_LATEST: ${{ inputs.latest }}
       DO_ATTACH: ${{ inputs.attach }}
       DO_WHATS_NEW: ${{ inputs.whats_new }}
     steps:

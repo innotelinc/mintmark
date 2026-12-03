@@ -118,7 +118,7 @@ if (!listed) {
     `::warning::Apple has not listed build ${BUILD} under ${VERSION} after ${WAIT_MINUTES} minutes, ` +
       'so its export compliance is unverified; the upload itself reported success. ' +
       'Run List App Store builds (.github/workflows/asc-list-builds.yml) to watch for it, ' +
-      'then App Store version (.github/workflows/asc-attach-build.yml) to attach it.'
+      'then App Store version (.github/workflows/asc-attach-build.yml) with latest checked to attach it.'
   );
   recordListed(false);
   process.exit(0);

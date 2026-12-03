@@ -441,6 +441,19 @@ jobs:
           DO_WHATS_NEW: 'false'
         run: node scripts/asc-version.mjs
 
+      # A green run with no build on the version is easy to mistake for a finished one,
+      # so the case gets its own line in the run summary, with the dispatch that fixes it.
+      - name: Say the attach was skipped
+        if: ${{ (github.event_name == 'push' || inputs.upload) && steps.compliance.outputs.listed == 'false' }}
+        run: |
+          {
+            echo "### Build ${{ github.run_number }} was uploaded but not attached"
+            echo
+            echo "Apple had not listed it when this run ended, so there was nothing to attach to version ${{ env.IOS_MARKETING_VERSION }}."
+            echo
+            echo "Once **List App Store builds** shows it VALID, run **App Store version** with \`latest\` checked to put the newest VALID build on ${{ env.IOS_MARKETING_VERSION }}."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Keep the archive and .ipa
         if: always()
         uses: actions/upload-artifact@v4

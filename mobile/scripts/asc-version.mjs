@@ -41,6 +41,10 @@ const VERSION = (process.env.VERSION_ID || '').trim() || STORE.versionId;
 // be pointed at whichever version is in scope without editing this file.
 const VERSION_STRING = (process.env.VERSION_STRING || '').trim() || STORE.version;
 const BUILD = process.env.BUILD_NUMBER || STORE.build;
+// The iOS run skips its attach when Apple is slow to list the build it uploaded, so
+// the build has to be attached afterwards without anyone knowing its number: this mode
+// takes the newest build Apple lists VALID under the version being acted on.
+const LATEST = process.env.BUILD_LATEST === 'true';
 const DO_ATTACH = process.env.DO_ATTACH === 'true';
 const DO_WHATS_NEW = process.env.DO_WHATS_NEW === 'true';
 
@@ -173,32 +177,66 @@ if (LOCKED_STATES.includes(v.attributes.appStoreState)) {
   process.exit(0);
 }
 
-if (DO_ATTACH) {
-  const builds = await call(
-    `/v1/builds?filter[app]=${APP}&filter[version]=${BUILD}&limit=10` +
-      '&fields[builds]=version,processingState,usesNonExemptEncryption,expired'
+/** The newest build Apple lists VALID and unexpired under the version this job acts on.
+ *  Builds are filtered by their pre-release version in JS because that is the lookup
+ *  mobile/scripts/asc-compliance.mjs already proves against App Store Connect. */
+async function newestValidBuild() {
+  const res = await call(
+    `/v1/builds?filter[app]=${APP}&limit=200&include=preReleaseVersion&sort=-uploadedDate` +
+      '&fields[builds]=version,processingState,usesNonExemptEncryption,expired,preReleaseVersion'
   );
-  const build = (builds?.data || [])[0];
-  if (!build) {
-    console.error(`::error::no build ${BUILD} on app ${APP}`);
-    process.exit(1);
+  const pre = new Map((res?.included || []).map((row) => [row.id, row.attributes?.version]));
+  return (
+    (res?.data || []).find(
+      (row) =>
+        pre.get(row.relationships?.preReleaseVersion?.data?.id) === v.attributes.versionString &&
+        row.attributes?.processingState === 'VALID' &&
+        !row.attributes?.expired
+    ) || null
+  );
+}
+
+if (DO_ATTACH) {
+  let build;
+  if (LATEST) {
+    build = await newestValidBuild();
+    if (!build) {
+      // Nothing to attach yet is Apple being slow, not a bad version record; the same
+      // thing the iOS run warns about instead of failing.
+      console.log(
+        `::warning::Apple lists no VALID build under ${v.attributes.versionString} yet, so nothing was attached; ` +
+          'run List App Store builds (.github/workflows/asc-list-builds.yml) to watch for it, then run this again'
+      );
+      process.exit(0);
+    }
+    console.log(`newest VALID build under ${v.attributes.versionString}: ${build.attributes.version}`);
+  } else {
+    const builds = await call(
+      `/v1/builds?filter[app]=${APP}&filter[version]=${BUILD}&limit=10` +
+        '&fields[builds]=version,processingState,usesNonExemptEncryption,expired'
+    );
+    build = (builds?.data || [])[0];
+    if (!build) {
+      console.error(`::error::no build ${BUILD} on app ${APP}`);
+      process.exit(1);
+    }
   }
   console.log(
     `build ${build.attributes.version}: ${build.attributes.processingState}, ` +
       `expired=${build.attributes.expired}, compliance=${build.attributes.usesNonExemptEncryption}`
   );
   if (build.attributes.processingState !== 'VALID') {
-    console.error(`::error::build ${BUILD} is ${build.attributes.processingState}, not VALID; not attaching`);
+    console.error(`::error::build ${build.attributes.version} is ${build.attributes.processingState}, not VALID; not attaching`);
     process.exit(1);
   }
   if (attached && attached.id === build.id) {
-    console.log(`build ${BUILD} is already attached; nothing to do`);
+    console.log(`build ${build.attributes.version} is already attached; nothing to do`);
   } else {
     await call(`/v1/appStoreVersions/${versionId}/relationships/build`, {
       method: 'PATCH',
       body: JSON.stringify({ data: { type: 'builds', id: build.id } }),
     });
-    console.log(`attached build ${BUILD} (${build.id})`);
+    console.log(`attached build ${build.attributes.version} (${build.id})`);
   }
 }
 
