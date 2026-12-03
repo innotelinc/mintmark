@@ -1,0 +1,60 @@
+name: List App Store builds
+
+# Dispatch-only and read-only: it asks App Store Connect what builds it holds for one
+# app and prints their versions, build numbers and processing states. No signing, no
+# upload, no attach — every request the script makes is a GET.
+#
+# This is how a run answers "did Apple take build 23" from a log, when altool reported
+# the upload succeeded and TestFlight does not show the build: Apple's own record,
+# rather than a console nobody can open from here.
+#
+# The key is the same three secrets the TestFlight job uses; APPLE_TEAM_ID is not
+# needed because this makes no signing calls.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: App Store Connect app record id (numeric, not the bundle id)
+        type: string
+        default: '6834939837'
+
+concurrency:
+  group: mintmark-list-builds
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    name: List builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      ASC_APP_ID: ${{ inputs.app_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the credentials are present
+        run: |-
+          set -euo pipefail
+          missing=""
+          [ -z "$ASC_KEY_ID" ] && missing="$missing ASC_KEY_ID"
+          [ -z "$ASC_ISSUER_ID" ] && missing="$missing ASC_ISSUER_ID"
+          [ -z "$ASC_PRIVATE_KEY" ] && missing="$missing ASC_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing."
+            exit 1
+          fi
+
+      - name: List the builds
+        working-directory: mobile
+        run: node scripts/asc-list-builds.mjs
