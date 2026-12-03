@@ -12,7 +12,7 @@
       "supportsTablet": true,
       "requireFullScreen": true,
       "bundleIdentifier": "us.inotel.mintmark",
-      "buildNumber": "16",
+      "buildNumber": "23",
       "infoPlist": {
         "NSCameraUsageDescription": "Mintmark uses the camera to photograph the front of a coin so it can be identified and appraised.",
         "NSPhotoLibraryUsageDescription": "Mintmark reads the coin photo you choose so it can be appraised.",

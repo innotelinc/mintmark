@@ -8,12 +8,18 @@ export const TAGLINE = 'Photograph a coin. Learn what collectors would pay.'
 /**
  * The release this build is for: 1.2, which puts Mintmark Pro on sale beside the
  * free app. 1.0 shipped as build 8 and 1.1 as build 14; bump both fields together
- * when a build ships, and keep mobile/app.json in step. The build number is the
- * one the iOS job stamps from its GitHub run number, so 16 is the one the 1.2
- * TestFlight run stamped (CURRENT_PROJECT_VERSION=16), and both record it.
+ * when a build ships, and keep mobile/app.json in step.
+ *
+ * The build number is not this one. Expo writes app.json's buildNumber into
+ * Info.plist as a literal and the iOS job overwrites it with its GitHub run number
+ * before archiving, so every upload carries a number no file here can predict —
+ * this pair is only the number the last hand bump knew about, which is what the
+ * settings screen shows. What a run actually attached is store.json's `build`, and
+ * .github/workflows/asc-attach-build.yml moves it on its own when a later build
+ * goes on the version.
  */
 export const APP_VERSION = '1.2.0'
-export const APP_BUILD = '16'
+export const APP_BUILD = '23'
 /** The live store listing, so the app and the site point at one place. */
 export const APP_STORE_URL = 'https://apps.apple.com/us/app/mintmark-appraisal/id6834939837'
 

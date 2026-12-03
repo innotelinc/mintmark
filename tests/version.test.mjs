@@ -5,6 +5,8 @@
 // store.json that names another build makes every store-state check describe the
 // wrong binary. These cases read all four and fail on the first pair that
 // disagrees, so the bump in docs/premium.md is checked rather than remembered.
+// The build number is the one exception: the job stamps its run number, not a
+// number a file holds, so its case checks the stamping instead of a pair.
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -62,11 +64,26 @@ describe('the release this build is for', () => {
     expect(constant('APP_BUILD'), "APP_BUILD is not app.json's buildNumber").toBe(app.ios.buildNumber)
   })
 
-  it('records the build that build number names', () => {
-    // store.json cannot know the CFBundleVersion until a TestFlight run has stamped
-    // one and the version record exists; store-state fails on the missing field
-    // until then, so what is left to compare is the build the repository ships.
-    const recorded = store.build ?? constant('APP_BUILD')
-    expect(recorded, "store.json's build is not the build app.json ships").toBe(app.ios.buildNumber)
+  it('stamps the build number the record follows', () => {
+    // app.json's buildNumber is not what ships: expo prebuild writes it into
+    // Info.plist as a literal and the job overwrites it with its GitHub run number
+    // before archiving (the first uploads arrived as build 1 because it did not).
+    // So the number App Store Connect holds is one no file here can predict, and
+    // store.json's build — written by asc-attach-build.yml after a build is
+    // attached — moves on its own, a step ahead of this pair. What has to hold is
+    // that the repository ships a build number, that the job still stamps the run
+    // number, and that the attach hands that same number to the script, so the
+    // record names the build the archive carries rather than another one.
+    expect(app.ios.buildNumber, "app.json's buildNumber is not a build number").toMatch(/^\d+$/)
+    expect(
+      workflow,
+      'the TestFlight job no longer stamps CFBundleVersion from its GitHub run number'
+    ).toContain('Set :CFBundleVersion $GITHUB_RUN_NUMBER')
+    const attach = workflow.slice(workflow.indexOf('name: Attach the build to the App Store version'))
+    expect(attach, 'the workflow has no attach step').not.toBe('')
+    expect(
+      attach,
+      'the attach no longer hands the run number to asc-version.mjs, so store.json could record another build'
+    ).toMatch(/BUILD_NUMBER: \$\{\{ github\.run_number \}\}/)
   })
 })
