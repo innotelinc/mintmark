@@ -114,7 +114,11 @@ and any key pasted into `/admin`.
 - `.113` is an unprivileged LXC with **no swap**, shared with Coolify. The stack is small
   (190 MB image, idle RSS ~60 MB) but this is the box's ceiling, not the site's.
 - `mint.innotel.tech` is pinned in the estate's `scripts/edge-vhost-targets.tsv` on the
-  edge, so `check-edge-vhost-targets.py` fails if `192.168.1.113:8930` stops answering or
-  if NPM's row drifts from the pin.
+  edge, so `check-edge-vhost-targets.py` fails if `192.168.1.113:8930` stops answering,
+  and `check-edge-vhost-pins.py` fails if NPM's row drifts from the pin.
+- An out-of-band probe on `i3` (`mint-probe.timer`, every 60 s) fetches
+  `https://mint.innotel.tech/api/health` from outside the edge and pages
+  `MintDoorUnreachable` after three failures. It requires the app's own `{"ok":true}`
+  body, so a door that answers 200 from the wrong origin still fails.
 - The old Freebuff deployment is unpublished but kept (its D1 database and secrets are
   intact); nothing points at it.
